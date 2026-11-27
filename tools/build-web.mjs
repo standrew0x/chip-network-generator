@@ -18,8 +18,9 @@ import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SITE = 'https://standrew0x.github.io/chip-network-generator/';
-const DESC = 'Generate branching circuit-board networks and animate them drawing on, '
-  + 'then export MP4, SVG or an After Effects comp with Trim Paths already keyframed.';
+const DESC = 'Generate branching circuit-board networks and animate them drawing on. '
+  + 'Exports H.264 MP4 and zipped PNG frames from the page itself, plus SVG and an After '
+  + 'Effects comp with Trim Paths already keyframed.';
 
 let body = readFileSync(join(root, 'web/index.html'), 'utf8').replace(/\r\n/g, '\n');
 
