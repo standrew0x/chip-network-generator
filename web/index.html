@@ -155,7 +155,8 @@
   }
 
   .exports { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px; }
-  #shotWrap { margin-top: 12px; }
+  #shotWrap, #clipWrap { margin-top: 12px; }
+  #clip { width: 100%; border: 1px solid var(--line); background: #000; display: block; }
   #shot { width: 100%; border: 1px solid var(--line); border-radius: 6px; display: block; }
   #copyBox {
     width: 100%; min-height: 110px; margin-top: 10px; font-family: var(--font-mono);
@@ -188,6 +189,7 @@
       <div class="exports">
         <div class="eyebrow">Take it with you</div>
         <div class="btnRow">
+          <button id="expMp4" class="primary">Render MP4</button>
           <button id="expPng">PNG</button>
           <button id="expSvg">SVG</button>
           <button id="expJsx">After Effects script</button>
@@ -195,6 +197,7 @@
           <button id="expLink">Copy link to this network</button>
         </div>
         <p class="note" id="exportNote"></p>
+        <div id="clipWrap" hidden><video id="clip" controls playsinline></video></div>
         <div id="shotWrap" hidden><img id="shot" alt="Rendered frame of the chip network"></div>
         <textarea id="copyBox" hidden readonly aria-label="Copy this text"></textarea>
       </div>
@@ -230,6 +233,8 @@
 <script src="src/look.js"></script>
 <script src="src/export-svg.js"></script>
 <script src="src/export-ae.js"></script>
+<script src="vendor/mp4-muxer.js"></script>
+<script src="src/export-video.js"></script>
 <script>
 (function () {
   'use strict';
@@ -550,7 +555,8 @@
     if (canSave) {
       saveBlob(new Blob([text], { type: mime || 'text/plain' }), name);
       copyBox.hidden = true;
-      say(label + ' saved as ' + name + ' (' + Math.round(text.length / 1024) + ' KB).');
+      say('Downloading ' + name + ' (' + Math.round(text.length / 1024) + ' KB). '
+        + 'If nothing arrives, this browser blocked it — use the clipboard instead.');
     } else copyText(text, label);
   }
 
@@ -583,8 +589,9 @@
       c.toBlob(function (b) {
         if (!b) { showShot(c, s); return; }
         saveBlob(b, stamp('png'));
-        shotWrap.hidden = true;
-        say(s.width + '×' + s.height + ' PNG saved as ' + stamp('png') + '.');
+        showShot(c, s);
+        say('Downloading ' + stamp('png') + ' at ' + s.width + '×' + s.height
+          + '. It is below as well — right-click to save it by hand.');
       }, 'image/png');
     } else showShot(c, s);
   };
@@ -622,14 +629,89 @@
     } else showCopyBox(url, 'Link');
   };
 
+  /* ---- video. The encode is frame-by-frame and can run for a minute or more,
+     so it works off a snapshot: keep editing while it runs and the file still
+     comes out as the board looked when you pressed the button. ---- */
+  var mp4Btn = document.getElementById('expMp4');
+  var clipWrap = document.getElementById('clipWrap');
+  var clip = document.getElementById('clip');
+  var encoding = false, stopAsked = false, clipUrl = null;
+
+  mp4Btn.onclick = function () {
+    if (encoding) {
+      stopAsked = true;
+      say('Stopping the encode\u2026');
+      return;
+    }
+
+    var support = CN.videoSupport();
+    if (!support.ok) {
+      say(support.why + ' Chrome, Edge and recent Safari can do this; the PNG and SVG exports work everywhere.');
+      return;
+    }
+
+    /* snapshot both, since every slider rebuilds net and mutates P */
+    var snapP = {}, k;
+    for (k in P) snapP[k] = P[k];
+    var snapNet = net;
+    var size = CN.outputSize(snapP);
+    var frames = Math.max(1, Math.round(snapNet.duration * Math.round(snapP.fps)));
+
+    encoding = true;
+    stopAsked = false;
+    mp4Btn.textContent = 'Stop';
+    mp4Btn.classList.remove('primary');
+    say('Encoding ' + frames + ' frames at ' + size.width + '\u00d7' + size.height + '\u2026');
+
+    CN.encodeVideo({
+      net: snapNet,
+      params: snapP,
+      cancelled: function () { return stopAsked; },
+      onProgress: function (done, total, stage) {
+        if (stage === 'finishing') say('Writing the MP4\u2026');
+        else if (done % 5 === 0 || done === total) {
+          say('Encoding frame ' + done + ' of ' + total + ' (' + Math.round(done / total * 100) + '%)\u2026');
+        }
+      }
+    }).then(function (r) {
+      var name = 'chip-network-' + snapP.seed + '.mp4';
+      var mb = (r.blob.size / 1048576).toFixed(1);
+
+      if (clipUrl) URL.revokeObjectURL(clipUrl);
+      clipUrl = URL.createObjectURL(r.blob);
+      clip.src = clipUrl;
+      clipWrap.hidden = false;
+      shotWrap.hidden = true;
+      copyBox.hidden = true;
+
+      var note = r.label + ", " + mb + " MB, " + r.frames + " frames in " + r.seconds.toFixed(1) + "s.";
+      if (r.usedBackground) {
+        note += ' MP4 carries no alpha, so the background colour was used \u2014 the local renderer does transparent ProRes.';
+      }
+      if (canSave) {
+        saveBlob(r.blob, name);
+        say('Downloading ' + name + ' \u2014 ' + note
+          + ' The clip is below too, so right-click it if the download did not arrive.');
+      } else say('Done \u2014 ' + note + ' Right-click the clip below to save it.');
+    }, function (err) {
+      if (err && err.cancelled) {
+        say('Encode stopped. Nothing was saved.');
+      } else say('The encode failed: ' + (err && err.message ? err.message : err));
+    }).then(function () {
+      encoding = false;
+      mp4Btn.textContent = 'Render MP4';
+      mp4Btn.classList.add('primary');
+    });
+  };
+
   (function labelExports() {
     var L = canSave
       ? { expPng: 'Download PNG', expSvg: 'Download SVG', expJsx: 'Download AE script', expJson: 'Download settings' }
       : { expPng: 'Make a PNG', expSvg: 'Copy SVG', expJsx: 'Copy AE script', expJson: 'Copy settings' };
     Object.keys(L).forEach(function (id) { document.getElementById(id).textContent = L[id]; });
     document.getElementById('exportNote').textContent = canSave
-      ? 'SVG opens as layered artwork in Illustrator or After Effects. The .jsx builds an AE comp with Trim Paths already keyframed. The link rebuilds this exact network for whoever you send it to.'
-      : 'Downloads are blocked inside this viewer, so those buttons copy the file to your clipboard instead, and the PNG arrives as an image to save by right-click or long-press.';
+      ? 'MP4 is encoded frame by frame in this page — H.264, the same thing Premiere wants. SVG opens as layered artwork in Illustrator or After Effects, and the .jsx builds an AE comp with Trim Paths already keyframed. The link rebuilds this exact network for whoever you send it to.'
+      : 'Downloads are blocked inside this viewer, so those buttons copy the file to your clipboard instead, and the PNG arrives as an image to save by right-click or long-press. MP4 still encodes — the clip appears below to save by hand.';
   })();
 
   /* ---- go. Open on the finished board: the first frame is what a shared

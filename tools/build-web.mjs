@@ -29,16 +29,17 @@ body = body
   .replace(/<title>[^<]*<\/title>\n?/, '')
   .replace(/<meta name="claude:[^>]*>\n?/g, '');
 
-/* inline the engine, in the order the fragment loads it */
+/* inline the engine and its one vendored library, in load order */
+const EXPECTED = 11;
 let inlined = 0;
-body = body.replace(/<script src="(src\/[\w-]+\.js)"><\/script>/g, (_, rel) => {
+body = body.replace(/<script src="((?:src|vendor)\/[\w.-]+\.js)"><\/script>/g, (_, rel) => {
   const code = readFileSync(join(root, rel), 'utf8').replace(/\r\n/g, '\n');
   if (code.includes('</script>')) throw new Error(rel + ' contains a literal </script>');
   inlined++;
   return '<script>\n/* ' + rel + ' */\n' + code.trim() + '\n</script>';
 });
-if (inlined !== 9) throw new Error('expected 9 engine scripts, inlined ' + inlined);
-if (/<script src="src\//.test(body)) throw new Error('an engine script was left external');
+if (inlined !== EXPECTED) throw new Error('expected ' + EXPECTED + ' scripts, inlined ' + inlined);
+if (/<script src="(src|vendor)\//.test(body)) throw new Error('a script was left external');
 
 /* only claim a social preview once the image is actually there */
 const poster = existsSync(join(root, 'docs/preview.png'))

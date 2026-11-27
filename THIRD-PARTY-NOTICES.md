@@ -14,3 +14,11 @@ Bundled locally so that rendering does not depend on a CDN request. See
 
 It is used only by `render.html`, the headless composition the local video
 renderer drives. The published page at `docs/index.html` does not load it.
+
+## vendor/mp4-muxer.js
+
+mp4-muxer 5.2.2 — Copyright (c) 2023 Vanilagy. MIT licensed.
+<https://www.npmjs.com/package/mp4-muxer>
+
+MIT, like this project, so no separate conditions apply beyond keeping its copyright
+notice. It is inlined into `docs/index.html` by `npm run build:web`.

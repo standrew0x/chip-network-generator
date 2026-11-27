@@ -9,12 +9,13 @@ PNG sequence, SVG, or an After Effects comp.
 ## Two ways to run it
 
 **In a browser, nothing installed** — <https://standrew0x.github.io/chip-network-generator/>.
-Every control, every export except video, and a **Copy link to this network** button that
-puts the whole board in the URL, so a link reproduces exactly what the sender was looking at.
-That page is one self-contained file: save it and it still works offline.
+Every control, H.264 MP4 encoded in the page itself, PNG, SVG and the After Effects script,
+and a **Copy link to this network** button that puts the whole board in the URL, so a link
+reproduces exactly what the sender was looking at. That page is one self-contained file:
+save it and it still works offline.
 
-**Locally, with video rendering** — needs Node 22+ and FFmpeg. The renderer and its Chrome
-are cached on first use.
+**Locally, for the alpha and sequence outputs** — needs Node 22+ and FFmpeg. The renderer and
+its Chrome are cached on first use.
 
 ```powershell
 npm run dev
@@ -110,10 +111,32 @@ the result as a complete HTML document at `docs/index.html`.
 One file, no dependencies but the webfont. GitHub Pages serves `docs/`, and the identical
 file can be emailed, dropped on any host, or opened from disk.
 
-The page adapts to where it finds itself: served normally it hands over real `.svg`, `.jsx`,
-`.json` and `.png` files, and inside a sandboxed viewer that blocks downloads it copies them
-to the clipboard instead. Video rendering is the one thing it cannot do, because that needs
-the local renderer.
+The page adapts to where it finds itself: served normally it hands over real `.mp4`, `.svg`,
+`.jsx`, `.json` and `.png` files, and inside a sandboxed viewer that blocks downloads it copies
+the text ones to the clipboard and shows the MP4 and PNG in the page to save by hand.
+
+### Video without a server
+
+**Render MP4** encodes in the page with WebCodecs, and `vendor/mp4-muxer.js` wraps the result
+in an MP4 container — H.264 High, the same codec the local renderer writes and the one Premiere
+wants. It is frame-by-frame, not a screen recording: each frame is drawn at an exact time and
+handed to the encoder with an exact timestamp, so the file is frame-accurate however slowly it
+encodes. That works for the same reason the headless renderer can capture frames out of order —
+`CN.drawFrame` is a pure function of `(net, params, t)`.
+
+Encoding runs off a snapshot, so you can keep editing while it works. Expect roughly 0.7s per
+1080p frame; the slow part is the supersampled dither pass, not the encoder.
+
+Two things it deliberately does not do, both of which still need `npm run render`:
+
+- **Transparent ProRes 4444.** H.264 has no alpha channel at all. If **Transparent background**
+  is on, the MP4 uses the background colour instead and the page says so.
+- **PNG sequences.** Technically possible in-page, not wired up.
+
+The encode yields between frames through a `MessageChannel` rather than
+`requestAnimationFrame`. rAF stops firing whenever the page is not being composited — a
+background tab, a minimised window, an embedded pane — which stalls a long encode indefinitely.
+This is not theoretical; it is how the first version of this failed.
 
 Edit `web/index.html`, never `docs/index.html` — the latter is generated and overwritten.
 
@@ -133,6 +156,7 @@ Edit `web/index.html`, never `docs/index.html` — the latter is generated and o
 | `tools/server.mjs` | Dev server, plus the `POST /preset` bridge |
 | `web/index.html` | The server-free front end, source of the published page |
 | `tools/build-web.mjs` | Inlines and wraps that into `docs/index.html` |
+| `src/export-video.js` | WebCodecs encode and MP4 muxing, for the in-page render |
 
 ## Two things that look like bugs and are not
 
