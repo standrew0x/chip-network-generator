@@ -163,5 +163,5 @@ npm test
 ## License
 
 MIT — see [LICENSE](LICENSE). Use it, change it, ship it in commercial work; just
-keep the copyright notice. The bundled `vendor/gsap.min.js` is GreenSock's and keeps
-its own terms.
+keep the copyright notice. The bundled `vendor/gsap.min.js` is GreenSock's and keeps its
+own terms; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
