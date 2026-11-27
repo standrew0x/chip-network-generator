@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="vendor/gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
+      #root { position: relative; width: 100%; height: 100%; }
+      #stage { position: absolute; inset: 0; display: block; }
+    </style>
+  </head>
+  <body>
+    <script src="src/rng.js"></script>
+    <script src="src/params.js"></script>
+    <script src="src/chips.js"></script>
+    <script src="src/network.js"></script>
+    <script src="src/anim.js"></script>
+    <script src="src/render.js"></script>
+    <script src="src/look.js"></script>
+    <script src="presets/active.js"></script>
+
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="6.661"
+      data-width="1920"
+      data-height="1080"
+      data-fps="30"
+    >
+      <canvas
+        id="stage"
+        class="clip"
+        data-start="0"
+        data-duration="6.661"
+        data-track-index="0"
+        data-layout-allow-overflow
+        width="1920"
+        height="1080"
+      ></canvas>
+    </div>
+
+    <script>
+      /* Runs during parse, before the runtime reads the DOM, so the
+         composition's declared duration matches the network the preset
+         actually produces. */
+      (function () {
+        var P = CN.normalize(window.PRESET);
+
+        var net = CN.buildNetwork(P);
+        CN.timeNetwork(net, P);
+
+        var root = document.getElementById('root');
+        var stage = document.getElementById('stage');
+        var size = CN.outputSize(P);
+        root.setAttribute('data-width', String(size.width));
+        root.setAttribute('data-height', String(size.height));
+        stage.width = size.width; stage.height = size.height;
+        var dur = Math.max(0.1, net.duration);
+        root.setAttribute('data-duration', dur.toFixed(3));
+        root.setAttribute('data-fps', String(P.fps));
+        stage.setAttribute('data-duration', dur.toFixed(3));
+        if (!P.transparent) document.body.style.background = P.cBg;
+
+        var SS = size.supersample; /* native 4K; supersampled 1080p */
+        window.__drawAt = function (t) { CN.drawFrame(stage, net, P, t, SS); };
+
+        var prox = { t: 0 };
+        var tl = gsap.timeline({ paused: true });
+        tl.to(prox, { t: dur, duration: dur, ease: 'none',
+                      onUpdate: function () { window.__drawAt(prox.t); } }, 0);
+
+        window.__timelines = window.__timelines || {};
+        window.__timelines['main'] = tl;
+
+        window.__drawAt(0);
+        tl.seek(0);
+      })();
+    </script>
+  </body>
+</html>

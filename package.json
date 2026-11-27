@@ -1,0 +1,17 @@
+{
+  "name": "chip-network-generator",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node tools/server.mjs",
+    "setup": "npx --yes hyperframes@0.9.100 browser ensure",
+    "test": "node --test tools/network.test.mjs",
+    "render": "npx --yes hyperframes@0.9.100 render -c render.html -o renders/chip-network.mp4",
+    "render:mov": "npx --yes hyperframes@0.9.100 render -c render.html --format mov -o renders/chip-network.mov",
+    "render:png": "npx --yes hyperframes@0.9.100 render -c render.html --format png-sequence -o renders/frames",
+    "check": "node tools/check.mjs",
+    "build:web": "node tools/build-web.mjs"
+  },
+  "description": "Generate branching circuit-board networks and animate them drawing on."
+}

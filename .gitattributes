@@ -1,0 +1,7 @@
+* text=auto
+
+*.png binary
+*.jpg binary
+*.mp4 binary
+*.mov binary
+*.vbs text eol=crlf

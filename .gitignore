@@ -1,0 +1,14 @@
+# Rendered output and scratch frames. Everything here is reproducible from
+# the generator, and renders/ alone runs to well over a hundred megabytes.
+renders/
+cache/
+.hyperframes/
+
+node_modules/
+npm-debug.log*
+
+# Workspace-internal notes. They carry local paths and handoff chatter that
+# mean nothing outside this machine; README.md is the public document.
+PROJECT.md
+HANDOFF.md
+TEST_RESULTS.md

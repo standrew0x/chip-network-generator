@@ -1,0 +1,18 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { spawn } from 'node:child_process';
+import { ROOT, loadEngine, findCLI, composition } from './runtime.mjs';
+const engine = loadEngine(), scope = { window: {} };
+vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'presets', 'active.js'), 'utf8'), scope);
+const params = engine.normalize(scope.window.PRESET), net = engine.buildNetwork(params);
+engine.timeNetwork(net, params);
+const dir = path.join(ROOT, 'cache', 'check-composition');
+fs.mkdirSync(path.join(dir, 'presets'), { recursive: true });
+for (const name of ['src', 'vendor']) fs.cpSync(path.join(ROOT, name), path.join(dir, name), { recursive: true });
+fs.copyFileSync(path.join(ROOT, 'hyperframes.json'), path.join(dir, 'hyperframes.json'));
+fs.writeFileSync(path.join(dir, 'presets', 'active.js'), 'window.PRESET = ' + JSON.stringify(params) + ';\n');
+fs.writeFileSync(path.join(dir, 'index.html'), composition(fs.readFileSync(path.join(ROOT, 'render.html'), 'utf8'), params, net.duration));
+const child = spawn(process.execPath, [findCLI(), 'check', dir], { windowsHide: true, stdio: 'inherit' });
+child.on('error', err => { console.error(err.message); process.exitCode = 1; });
+child.on('close', code => { process.exitCode = code || 0; });

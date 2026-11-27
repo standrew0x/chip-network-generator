@@ -1,0 +1,651 @@
+<title>Chip Network Generator</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+  /* Layout: a fixed-ratio canvas with a dense instrument panel beside it,
+     stacking to one column on a phone. Chrome reads as EDA tooling - mono
+     labels, hairline rules, one copper accent - so the board art is the only
+     saturated thing on the page. */
+  :root {
+    --bg: #f3f1ee;
+    --panel: #ffffff;
+    --sunk: #eceae6;
+    --line: #d9d5ce;
+    --ink: #1c1a17;
+    --dim: #6f6a62;
+    --accent: #9a4b12;
+    --accent-soft: #f0e2d6;
+    --font-ui: "Inter", ui-sans-serif, system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141311;
+      --panel: #1c1b18;
+      --sunk: #111010;
+      --line: #322f2a;
+      --ink: #ece8e2;
+      --dim: #908a80;
+      --accent: #e8945a;
+      --accent-soft: #3a2a1c;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141311;
+    --panel: #1c1b18;
+    --sunk: #111010;
+    --line: #322f2a;
+    --ink: #ece8e2;
+    --dim: #908a80;
+    --accent: #e8945a;
+    --accent-soft: #3a2a1c;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .wrap {
+    max-width: 1340px;
+    margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 28px 44px;
+  }
+
+  header { margin-bottom: 22px; }
+  h1 {
+    font-family: var(--font-mono);
+    font-size: clamp(22px, 3.4vw, 32px);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+    margin: 0 0 6px;
+  }
+  .lede { color: var(--dim); max-width: 62ch; margin: 0; }
+  .lede b { color: var(--ink); font-weight: 500; }
+
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+  @media (max-width: 920px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+
+  .stageBox {
+    background: var(--sunk);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    display: flex;
+  }
+  #stage { width: 100%; height: 100%; display: block; }
+
+  .transport { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  #scrub { flex: 1 1 180px; min-width: 120px; accent-color: var(--accent); }
+  .clock {
+    font-family: var(--font-mono); font-size: 12px; color: var(--dim);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .stat {
+    font-family: var(--font-mono); font-size: 11.5px; color: var(--dim);
+    font-variant-numeric: tabular-nums; margin-top: 8px;
+  }
+
+  button, select, input[type="text"] {
+    font: inherit; color: var(--ink); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 6px;
+    padding: 6px 11px; cursor: pointer;
+  }
+  button:hover, select:hover { border-color: var(--accent); }
+  button:focus-visible, select:focus-visible, input:focus-visible, details > summary:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 500; }
+  button.primary:hover { filter: brightness(1.08); }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+  @media (min-width: 921px) { .panel { max-height: calc(100vh - 150px); overflow-y: auto; } }
+
+  .btnRow { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .btnRow > * { flex: 1 1 auto; min-width: 0; }
+
+  .eyebrow {
+    font-family: var(--font-mono); font-size: 10.5px; font-weight: 500;
+    letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim);
+    margin: 16px 0 8px;
+  }
+  .eyebrow:first-child { margin-top: 0; }
+
+  details.grp { border-top: 1px solid var(--line); }
+  details.grp > summary {
+    cursor: pointer; list-style: none; padding: 9px 0;
+    font-family: var(--font-mono); font-size: 11px; font-weight: 500;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim);
+  }
+  details.grp > summary::-webkit-details-marker { display: none; }
+  details.grp > summary::before { content: "+ "; color: var(--accent); }
+  details.grp[open] > summary::before { content: "\2212 "; }
+  details.grp > .body { padding-bottom: 10px; }
+
+  .row { margin-bottom: 9px; }
+  .row .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .row label { font-size: 12.5px; }
+  .row .val {
+    font-family: var(--font-mono); font-size: 11px; color: var(--dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .row input[type="range"] { width: 100%; margin: 2px 0 0; accent-color: var(--accent); }
+  .row select { width: 100%; margin-top: 3px; }
+  .row.swatch { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .row.swatch input[type="color"] {
+    width: 54px; height: 26px; padding: 0; border: 1px solid var(--line);
+    border-radius: 5px; background: none; cursor: pointer; flex: none;
+  }
+  .chk { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
+  .chk input { accent-color: var(--accent); }
+
+  .note { color: var(--dim); font-size: 12px; margin: 8px 0 0; }
+  #status {
+    font-family: var(--font-mono); font-size: 11.5px; color: var(--accent);
+    min-height: 1.4em; margin-top: 8px;
+  }
+
+  .exports { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px; }
+  #shotWrap { margin-top: 12px; }
+  #shot { width: 100%; border: 1px solid var(--line); border-radius: 6px; display: block; }
+  #copyBox {
+    width: 100%; min-height: 110px; margin-top: 10px; font-family: var(--font-mono);
+    font-size: 11px; background: var(--sunk); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 6px; padding: 8px;
+  }
+  @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Chip Network Generator</h1>
+    <p class="lede">
+      Grow a branching circuit network from a main chip outward, then watch the traces
+      draw themselves on. Every control re-rolls the board live. <b>Press Play.</b>
+    </p>
+  </header>
+
+  <div class="cols">
+    <div>
+      <div class="stageBox"><canvas id="stage" width="1280" height="720"></canvas></div>
+      <div class="transport">
+        <button id="play" class="primary">Play</button>
+        <button id="finish">Show finished</button>
+        <input id="scrub" type="range" min="0" max="1000" value="1000" aria-label="Timeline">
+        <span class="clock" id="clock">0.00 / 0.00s</span>
+      </div>
+      <div class="stat" id="stat"></div>
+
+      <div class="exports">
+        <div class="eyebrow">Take it with you</div>
+        <div class="btnRow">
+          <button id="expPng">PNG</button>
+          <button id="expSvg">SVG</button>
+          <button id="expJsx">After Effects script</button>
+          <button id="expJson">Settings JSON</button>
+          <button id="expLink">Copy link to this network</button>
+        </div>
+        <p class="note" id="exportNote"></p>
+        <div id="shotWrap" hidden><img id="shot" alt="Rendered frame of the chip network"></div>
+        <textarea id="copyBox" hidden readonly aria-label="Copy this text"></textarea>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="eyebrow">Start from</div>
+      <div class="btnRow"><select id="layouts" aria-label="Starting layout"></select></div>
+      <div class="btnRow">
+        <button id="reroll" class="primary">Re-roll</button>
+        <button id="randomise">Randomise</button>
+      </div>
+      <div class="btnRow">
+        <select id="presetSel" aria-label="Saved presets"></select>
+        <button id="delPreset">Delete</button>
+      </div>
+      <div class="btnRow">
+        <input type="text" id="presetName" placeholder="name this preset" aria-label="Preset name">
+        <button id="savePreset">Save</button>
+      </div>
+      <div id="status" role="status"></div>
+      <div id="groups"></div>
+    </div>
+  </div>
+</div>
+
+<script src="src/rng.js"></script>
+<script src="src/params.js"></script>
+<script src="src/chips.js"></script>
+<script src="src/network.js"></script>
+<script src="src/anim.js"></script>
+<script src="src/render.js"></script>
+<script src="src/look.js"></script>
+<script src="src/export-svg.js"></script>
+<script src="src/export-ae.js"></script>
+<script>
+(function () {
+  'use strict';
+  var P = CN.defaults(), net = null, t = 0, playing = false, dirty = true;
+  var stage = document.getElementById('stage');
+  var scrub = document.getElementById('scrub');
+  var clock = document.getElementById('clock');
+  var statEl = document.getElementById('stat');
+  var statusEl = document.getElementById('status');
+  var controls = {};
+
+  /* Every slider moves on a step grid. Randomise and shared links stay on it
+     too, so the number a slider shows is always exactly the number the engine
+     holds - and a shared URL carries 491.34 rather than 491.3353073148758. */
+  var STEP = {};
+  CN.SCHEMA.forEach(function (g) { g.items.forEach(function (it) { if (it.step) STEP[it.key] = it.step; }); });
+  function snap(key, v) {
+    var st = STEP[key];
+    if (!st || typeof v !== 'number') return v;
+    return Number((Math.round(v / st) * st).toFixed(6));
+  }
+
+  var STRUCT = {}, TEMP = {};
+  (CN.STRUCTURAL || []).forEach(function (k) { STRUCT[k] = 1; });
+  (CN.TEMPORAL || []).forEach(function (k) { TEMP[k] = 1; });
+
+  /* Starting points, so the page opens on something worth looking at and
+     nobody has to learn nine sliders before seeing a second board. */
+  var LAYOUTS = {
+    'Single hub': { seed: 7, roots: 1, depth: 4, branchRoot: 10, branch: 2.6, bundle: 5, spread: 58, palette: 'Mono' },
+    'Twin cores': { seed: 214, roots: 2, rootSpread: 420, depth: 4, branchRoot: 8, branch: 2.4, bundle: 4, spread: 62, palette: 'Cyan' },
+    'Dense fan': { seed: 91, roots: 1, depth: 3, branchRoot: 20, branch: 3.2, bundle: 8, busPitch: 5, spread: 40, palette: 'Amber CRT' },
+    'Sparse web': { seed: 1337, roots: 1, depth: 5, branchRoot: 7, branch: 3.4, bundle: 1, stubs: 4, crossLinks: 0.45, palette: 'Terminal' },
+    'Deep tree': { seed: 52, roots: 3, rootSpread: 300, depth: 6, branchRoot: 6, branch: 2, sizeFalloff: 0.74, bundle: 3, palette: 'Ultraviolet' }
+  };
+
+  function say(msg) {
+    statusEl.textContent = msg;
+    clearTimeout(say._t);
+    say._t = setTimeout(function () { statusEl.textContent = ''; }, 4000);
+  }
+
+  /* The resting frame is the END OF GROWTH, not the end of the timeline:
+     with the exit animation on, the timeline ends on an erased board. */
+  function finishedAt() { return net.build != null ? net.build : net.duration; }
+  function rebuild() { net = CN.timeNetwork(CN.buildNetwork(P), P); afterChange(); }
+  function retime() { if (!net) return rebuild(); CN.timeNetwork(net, P); afterChange(); }
+  function afterChange() {
+    if (t > net.duration) t = net.duration;
+    statEl.textContent = net.nodes.length + ' chips · ' + net.edges.length + ' traces · '
+      + net.duration.toFixed(2) + 's · ' + Math.ceil(net.duration * P.fps) + ' frames';
+    syncClock();
+    dirty = true;
+  }
+  function syncClock() {
+    scrub.value = String(Math.round((t / Math.max(0.001, net.duration)) * 1000));
+    clock.textContent = t.toFixed(2) + ' / ' + net.duration.toFixed(2) + 's';
+  }
+  function setParam(k, v) {
+    P[k] = v;
+    if (STRUCT[k]) rebuild(); else if (TEMP[k]) retime(); else dirty = true;
+  }
+  function applyAll(obj) {
+    Object.keys(obj).forEach(function (k) {
+      if (k === 'palette') {
+        var pal = CN.PALETTES[obj[k]];
+        if (pal) { P.palette = obj[k]; Object.keys(pal).forEach(function (c) { P[c] = pal[c]; }); }
+      } else if (k in P) P[k] = obj[k];
+    });
+    refreshAll(); rebuild(); t = finishedAt(); syncClock();
+  }
+
+  /* ---- panel, generated from the engine's own schema ---- */
+  function mkRow(item) {
+    var row = document.createElement('div');
+
+    if (item.type === 'bool') {
+      row.className = 'chk';
+      var cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.checked = !!P[item.key]; cb.id = 'c_' + item.key;
+      cb.onchange = function () { setParam(item.key, cb.checked); };
+      var bl = document.createElement('label');
+      bl.textContent = item.label; bl.htmlFor = cb.id;
+      row.appendChild(cb); row.appendChild(bl);
+      controls[item.key] = function () { cb.checked = !!P[item.key]; };
+      return row;
+    }
+
+    if (item.type === 'color') {
+      row.className = 'row swatch';
+      var cl = document.createElement('label');
+      cl.textContent = item.label; cl.htmlFor = 'c_' + item.key;
+      var ci = document.createElement('input');
+      ci.type = 'color'; ci.value = P[item.key]; ci.id = 'c_' + item.key;
+      ci.oninput = function () { setParam(item.key, ci.value); };
+      row.appendChild(cl); row.appendChild(ci);
+      controls[item.key] = function () { ci.value = P[item.key]; };
+      return row;
+    }
+
+    row.className = 'row';
+    var top = document.createElement('div');
+    top.className = 'top';
+    var lab = document.createElement('label');
+    lab.textContent = item.label; lab.htmlFor = 'c_' + item.key;
+    top.appendChild(lab);
+
+    if (item.type === 'enum' || item.type === 'palette') {
+      row.appendChild(top);
+      var sel = document.createElement('select');
+      sel.id = 'c_' + item.key;
+      var opts = item.type === 'palette' ? Object.keys(CN.PALETTES) : item.options;
+      opts.forEach(function (o) {
+        var op = document.createElement('option');
+        op.value = o; op.textContent = o; sel.appendChild(op);
+      });
+      sel.value = P[item.key];
+      sel.onchange = function () {
+        if (item.type === 'palette') {
+          var pal = CN.PALETTES[sel.value];
+          P.palette = sel.value;
+          Object.keys(pal).forEach(function (c) { P[c] = pal[c]; });
+          refreshAll(); dirty = true;
+        } else setParam(item.key, sel.value);
+      };
+      row.appendChild(sel);
+      controls[item.key] = function () { sel.value = P[item.key]; };
+      return row;
+    }
+
+    var val = document.createElement('span');
+    val.className = 'val';
+    top.appendChild(val);
+    row.appendChild(top);
+    var r = document.createElement('input');
+    r.type = 'range'; r.id = 'c_' + item.key;
+    r.min = item.min; r.max = item.max; r.step = item.step; r.value = P[item.key];
+    var decs = String(item.step).indexOf('.') >= 0 ? String(item.step).split('.')[1].length : 0;
+    function show() {
+      var v = P[item.key];
+      val.textContent = (item.type === 'int' ? v : Number(v).toFixed(decs)) + (item.unit ? ' ' + item.unit : '');
+    }
+    r.oninput = function () {
+      setParam(item.key, item.type === 'int' ? parseInt(r.value, 10) : parseFloat(r.value));
+      show();
+    };
+    show();
+    row.appendChild(r);
+    controls[item.key] = function () { r.value = P[item.key]; show(); };
+    return row;
+  }
+
+  function buildPanel() {
+    var host = document.getElementById('groups');
+    CN.SCHEMA.forEach(function (g, gi) {
+      var d = document.createElement('details');
+      d.className = 'grp';
+      if (gi === 1 || gi === 2) d.open = true;
+      var s = document.createElement('summary');
+      s.textContent = g.group;
+      var body = document.createElement('div');
+      body.className = 'body';
+      g.items.forEach(function (it) { body.appendChild(mkRow(it)); });
+      d.appendChild(s); d.appendChild(body);
+      host.appendChild(d);
+    });
+  }
+  function refreshAll() { Object.keys(controls).forEach(function (k) { controls[k](); }); }
+
+  /* ---- presets, stored per viewer ---- */
+  var LS = 'cng.presets.v1';
+  function loadPresets() {
+    try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; }
+  }
+  function storePresets(o) {
+    try { localStorage.setItem(LS, JSON.stringify(o)); return true; } catch (e) { return false; }
+  }
+  function refreshPresetList() {
+    var sel = document.getElementById('presetSel');
+    sel.innerHTML = '<option value="">saved presets…</option>';
+    Object.keys(loadPresets()).forEach(function (n) {
+      var o = document.createElement('option');
+      o.value = n; o.textContent = n; sel.appendChild(o);
+    });
+  }
+
+  /* ---- drawing ---- */
+  var last = performance.now();
+  function loop(now) {
+    var dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (playing && net) {
+      t += dt;
+      if (t >= net.duration) { t = net.duration; playing = false; document.getElementById('play').textContent = 'Play'; }
+      syncClock(); dirty = true;
+    }
+    if (dirty && net) { dirty = false; CN.drawFrame(stage, net, P, t, 1); }
+    requestAnimationFrame(loop);
+  }
+
+  document.getElementById('play').onclick = function () {
+    if (!playing && t >= net.duration) t = 0;
+    playing = !playing;
+    this.textContent = playing ? 'Pause' : 'Play';
+    dirty = true;
+  };
+  document.getElementById('finish').onclick = function () {
+    playing = false;
+    document.getElementById('play').textContent = 'Play';
+    t = finishedAt();
+    syncClock(); dirty = true;
+  };
+  scrub.oninput = function () {
+    playing = false;
+    document.getElementById('play').textContent = 'Play';
+    t = (scrub.value / 1000) * net.duration;
+    clock.textContent = t.toFixed(2) + ' / ' + net.duration.toFixed(2) + 's';
+    dirty = true;
+  };
+
+  document.getElementById('reroll').onclick = function () {
+    P.seed = 1 + Math.floor(Math.random() * 99998);
+    controls.seed(); rebuild(); t = finishedAt(); syncClock();
+  };
+  document.getElementById('randomise').onclick = function () {
+    CN.SCHEMA.forEach(function (g) {
+      if (g.group === 'Colour' || g.group === 'Output') return;
+      g.items.forEach(function (it) {
+        if (it.key === 'fps' || it.key === 'zoom') return;
+        if (it.type === 'int') P[it.key] = Math.round(it.min + Math.random() * (it.max - it.min));
+        else if (it.type === 'float') P[it.key] = snap(it.key, it.min + Math.random() * (it.max - it.min));
+        else if (it.type === 'enum') P[it.key] = it.options[Math.floor(Math.random() * it.options.length)];
+      });
+    });
+    P.depth = 3 + Math.floor(Math.random() * 3);
+    P.fps = 30;
+    refreshAll(); rebuild(); t = finishedAt(); syncClock();
+    say('Randomised the structure. Colours kept.');
+  };
+
+  var layoutSel = document.getElementById('layouts');
+  layoutSel.innerHTML = '<option value="">choose a layout…</option>';
+  Object.keys(LAYOUTS).forEach(function (n) {
+    var o = document.createElement('option');
+    o.value = n; o.textContent = n; layoutSel.appendChild(o);
+  });
+  layoutSel.onchange = function () {
+    if (!this.value) return;
+    applyAll(LAYOUTS[this.value]);
+    say('Loaded "' + this.value + '".');
+  };
+
+  function doSave() {
+    var input = document.getElementById('presetName');
+    var name = (input.value || '').trim();
+    if (!name) { say('Give the preset a name first.'); input.focus(); return; }
+    var all = loadPresets(), existed = !!all[name];
+    all[name] = JSON.parse(JSON.stringify(P));
+    if (!storePresets(all)) { say('This browser will not let the page store presets.'); return; }
+    refreshPresetList();
+    document.getElementById('presetSel').value = name;
+    input.value = '';
+    say((existed ? 'Updated' : 'Saved') + ' "' + name + '" in this browser.');
+  }
+  document.getElementById('savePreset').onclick = doSave;
+  document.getElementById('presetName').onkeydown = function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); doSave(); }
+  };
+  document.getElementById('delPreset').onclick = function () {
+    var sel = document.getElementById('presetSel');
+    if (!sel.value) { say('Pick a preset to delete.'); return; }
+    var all = loadPresets(), n = sel.value;
+    delete all[n]; storePresets(all); refreshPresetList();
+    say('Deleted "' + n + '".');
+  };
+  document.getElementById('presetSel').onchange = function () {
+    if (!this.value) return;
+    var p = loadPresets()[this.value];
+    if (p) { applyAll(p); say('Loaded "' + this.value + '".'); }
+  };
+
+  /* ---- exports. Served normally, the page can hand over real files. Inside a
+     sandboxed viewer (an iframe with no allow-downloads) it cannot, so the same
+     build falls back to the clipboard there rather than shipping two versions. ---- */
+  var copyBox = document.getElementById('copyBox');
+  var shotWrap = document.getElementById('shotWrap');
+  var framed = (function () { try { return window.self !== window.top; } catch (e) { return true; } })();
+  var canSave = !framed && 'download' in document.createElement('a');
+
+  function stamp(ext) { return 'chip-network-' + P.seed + '.' + ext; }
+
+  function saveBlob(blob, name) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 20000);
+  }
+
+  function showCopyBox(text, label) {
+    copyBox.hidden = false;
+    copyBox.value = text;
+    copyBox.focus();
+    copyBox.select();
+    say(label + ' ready below — press Ctrl/Cmd+C.');
+  }
+
+  function copyText(text, label) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        copyBox.hidden = true;
+        say(label + ' copied (' + Math.round(text.length / 1024) + ' KB).');
+      }, function () { showCopyBox(text, label); });
+    } else showCopyBox(text, label);
+  }
+
+  function offerText(text, label, name, mime) {
+    if (canSave) {
+      saveBlob(new Blob([text], { type: mime || 'text/plain' }), name);
+      copyBox.hidden = true;
+      say(label + ' saved as ' + name + ' (' + Math.round(text.length / 1024) + ' KB).');
+    } else copyText(text, label);
+  }
+
+  document.getElementById('expSvg').onclick = function () {
+    var s = CN.outputSize(P);
+    offerText(CN.toSVG(net, P, s.width, s.height), 'SVG', stamp('svg'), 'image/svg+xml');
+  };
+  document.getElementById('expJsx').onclick = function () {
+    var s = CN.outputSize(P);
+    offerText(CN.toAEScript(net, P, s.width, s.height), 'After Effects script', stamp('jsx'), 'text/javascript');
+  };
+  document.getElementById('expJson').onclick = function () {
+    offerText(JSON.stringify({ version: 2, params: P }, null, 2), 'Settings', stamp('json'), 'application/json');
+  };
+
+  function showShot(c, s) {
+    var img = document.getElementById('shot');
+    img.src = c.toDataURL('image/png');
+    shotWrap.hidden = false;
+    copyBox.hidden = true;
+    say(s.width + '×' + s.height + ' frame below — right-click or long-press to save it.');
+  }
+
+  document.getElementById('expPng').onclick = function () {
+    var s = CN.outputSize(P);
+    var c = document.createElement('canvas');
+    c.width = s.width; c.height = s.height;
+    CN.drawFrame(c, net, P, t, s.supersample);
+    if (canSave && c.toBlob) {
+      c.toBlob(function (b) {
+        if (!b) { showShot(c, s); return; }
+        saveBlob(b, stamp('png'));
+        shotWrap.hidden = true;
+        say(s.width + '×' + s.height + ' PNG saved as ' + stamp('png') + '.');
+      }, 'image/png');
+    } else showShot(c, s);
+  };
+
+  /* ---- a link that carries the network. Only the settings that differ from
+     the defaults travel, so the URL stays short enough to paste. ---- */
+  function diffFromDefaults() {
+    var d = CN.defaults(), out = {};
+    Object.keys(P).forEach(function (k) {
+      var v = snap(k, P[k]);
+      if (v !== d[k]) out[k] = v;
+    });
+    return out;
+  }
+
+  function encodeState(o) {
+    return btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function decodeState(str) {
+    var b = str.replace(/-/g, '+').replace(/_/g, '/');
+    while (b.length % 4) b += '=';
+    return JSON.parse(atob(b));
+  }
+
+  document.getElementById('expLink').onclick = function () {
+    var hash = '#n=' + encodeState(diffFromDefaults());
+    try { history.replaceState(null, '', hash); } catch (e) { location.hash = hash; }
+    var url = location.href.split('#')[0] + hash;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function () {
+        copyBox.hidden = true;
+        say('Link copied. Opening it rebuilds this exact network.');
+      }, function () { showCopyBox(url, 'Link'); });
+    } else showCopyBox(url, 'Link');
+  };
+
+  (function labelExports() {
+    var L = canSave
+      ? { expPng: 'Download PNG', expSvg: 'Download SVG', expJsx: 'Download AE script', expJson: 'Download settings' }
+      : { expPng: 'Make a PNG', expSvg: 'Copy SVG', expJsx: 'Copy AE script', expJson: 'Copy settings' };
+    Object.keys(L).forEach(function (id) { document.getElementById(id).textContent = L[id]; });
+    document.getElementById('exportNote').textContent = canSave
+      ? 'SVG opens as layered artwork in Illustrator or After Effects. The .jsx builds an AE comp with Trim Paths already keyframed. The link rebuilds this exact network for whoever you send it to.'
+      : 'Downloads are blocked inside this viewer, so those buttons copy the file to your clipboard instead, and the PNG arrives as an image to save by right-click or long-press.';
+  })();
+
+  /* ---- go. Open on the finished board: the first frame is what a shared
+     link shows, and an empty canvas shows nothing. ---- */
+  buildPanel();
+  refreshPresetList();
+  rebuild();
+  t = finishedAt();
+  syncClock();
+
+  if (location.hash.indexOf('#n=') === 0) {
+    try {
+      applyAll(CN.normalize(decodeState(location.hash.slice(3))));
+      say('Opened the network from the link.');
+    } catch (e) { say('That link could not be read — showing a default network.'); }
+  }
+  requestAnimationFrame(loop);
+})();
+</script>

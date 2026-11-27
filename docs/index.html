@@ -1,0 +1,2083 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chip Network Generator</title>
+<meta name="description" content="Generate branching circuit-board networks and animate them drawing on, then export MP4, SVG or an After Effects comp with Trim Paths already keyframed.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Chip Network Generator">
+<meta property="og:description" content="Generate branching circuit-board networks and animate them drawing on, then export MP4, SVG or an After Effects comp with Trim Paths already keyframed.">
+<meta property="og:url" content="https://standrew0x.github.io/chip-network-generator/">
+<meta name="twitter:card" content="summary">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+  /* Layout: a fixed-ratio canvas with a dense instrument panel beside it,
+     stacking to one column on a phone. Chrome reads as EDA tooling - mono
+     labels, hairline rules, one copper accent - so the board art is the only
+     saturated thing on the page. */
+  :root {
+    --bg: #f3f1ee;
+    --panel: #ffffff;
+    --sunk: #eceae6;
+    --line: #d9d5ce;
+    --ink: #1c1a17;
+    --dim: #6f6a62;
+    --accent: #9a4b12;
+    --accent-soft: #f0e2d6;
+    --font-ui: "Inter", ui-sans-serif, system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141311;
+      --panel: #1c1b18;
+      --sunk: #111010;
+      --line: #322f2a;
+      --ink: #ece8e2;
+      --dim: #908a80;
+      --accent: #e8945a;
+      --accent-soft: #3a2a1c;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141311;
+    --panel: #1c1b18;
+    --sunk: #111010;
+    --line: #322f2a;
+    --ink: #ece8e2;
+    --dim: #908a80;
+    --accent: #e8945a;
+    --accent-soft: #3a2a1c;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .wrap {
+    max-width: 1340px;
+    margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 28px 44px;
+  }
+
+  header { margin-bottom: 22px; }
+  h1 {
+    font-family: var(--font-mono);
+    font-size: clamp(22px, 3.4vw, 32px);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+    margin: 0 0 6px;
+  }
+  .lede { color: var(--dim); max-width: 62ch; margin: 0; }
+  .lede b { color: var(--ink); font-weight: 500; }
+
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+  @media (max-width: 920px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+
+  .stageBox {
+    background: var(--sunk);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    display: flex;
+  }
+  #stage { width: 100%; height: 100%; display: block; }
+
+  .transport { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  #scrub { flex: 1 1 180px; min-width: 120px; accent-color: var(--accent); }
+  .clock {
+    font-family: var(--font-mono); font-size: 12px; color: var(--dim);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .stat {
+    font-family: var(--font-mono); font-size: 11.5px; color: var(--dim);
+    font-variant-numeric: tabular-nums; margin-top: 8px;
+  }
+
+  button, select, input[type="text"] {
+    font: inherit; color: var(--ink); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 6px;
+    padding: 6px 11px; cursor: pointer;
+  }
+  button:hover, select:hover { border-color: var(--accent); }
+  button:focus-visible, select:focus-visible, input:focus-visible, details > summary:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 500; }
+  button.primary:hover { filter: brightness(1.08); }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+  @media (min-width: 921px) { .panel { max-height: calc(100vh - 150px); overflow-y: auto; } }
+
+  .btnRow { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .btnRow > * { flex: 1 1 auto; min-width: 0; }
+
+  .eyebrow {
+    font-family: var(--font-mono); font-size: 10.5px; font-weight: 500;
+    letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim);
+    margin: 16px 0 8px;
+  }
+  .eyebrow:first-child { margin-top: 0; }
+
+  details.grp { border-top: 1px solid var(--line); }
+  details.grp > summary {
+    cursor: pointer; list-style: none; padding: 9px 0;
+    font-family: var(--font-mono); font-size: 11px; font-weight: 500;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim);
+  }
+  details.grp > summary::-webkit-details-marker { display: none; }
+  details.grp > summary::before { content: "+ "; color: var(--accent); }
+  details.grp[open] > summary::before { content: "\2212 "; }
+  details.grp > .body { padding-bottom: 10px; }
+
+  .row { margin-bottom: 9px; }
+  .row .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .row label { font-size: 12.5px; }
+  .row .val {
+    font-family: var(--font-mono); font-size: 11px; color: var(--dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .row input[type="range"] { width: 100%; margin: 2px 0 0; accent-color: var(--accent); }
+  .row select { width: 100%; margin-top: 3px; }
+  .row.swatch { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .row.swatch input[type="color"] {
+    width: 54px; height: 26px; padding: 0; border: 1px solid var(--line);
+    border-radius: 5px; background: none; cursor: pointer; flex: none;
+  }
+  .chk { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
+  .chk input { accent-color: var(--accent); }
+
+  .note { color: var(--dim); font-size: 12px; margin: 8px 0 0; }
+  #status {
+    font-family: var(--font-mono); font-size: 11.5px; color: var(--accent);
+    min-height: 1.4em; margin-top: 8px;
+  }
+
+  .exports { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px; }
+  #shotWrap { margin-top: 12px; }
+  #shot { width: 100%; border: 1px solid var(--line); border-radius: 6px; display: block; }
+  #copyBox {
+    width: 100%; min-height: 110px; margin-top: 10px; font-family: var(--font-mono);
+    font-size: 11px; background: var(--sunk); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 6px; padding: 8px;
+  }
+  @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Chip Network Generator</h1>
+    <p class="lede">
+      Grow a branching circuit network from a main chip outward, then watch the traces
+      draw themselves on. Every control re-rolls the board live. <b>Press Play.</b>
+    </p>
+  </header>
+
+  <div class="cols">
+    <div>
+      <div class="stageBox"><canvas id="stage" width="1280" height="720"></canvas></div>
+      <div class="transport">
+        <button id="play" class="primary">Play</button>
+        <button id="finish">Show finished</button>
+        <input id="scrub" type="range" min="0" max="1000" value="1000" aria-label="Timeline">
+        <span class="clock" id="clock">0.00 / 0.00s</span>
+      </div>
+      <div class="stat" id="stat"></div>
+
+      <div class="exports">
+        <div class="eyebrow">Take it with you</div>
+        <div class="btnRow">
+          <button id="expPng">PNG</button>
+          <button id="expSvg">SVG</button>
+          <button id="expJsx">After Effects script</button>
+          <button id="expJson">Settings JSON</button>
+          <button id="expLink">Copy link to this network</button>
+        </div>
+        <p class="note" id="exportNote"></p>
+        <div id="shotWrap" hidden><img id="shot" alt="Rendered frame of the chip network"></div>
+        <textarea id="copyBox" hidden readonly aria-label="Copy this text"></textarea>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="eyebrow">Start from</div>
+      <div class="btnRow"><select id="layouts" aria-label="Starting layout"></select></div>
+      <div class="btnRow">
+        <button id="reroll" class="primary">Re-roll</button>
+        <button id="randomise">Randomise</button>
+      </div>
+      <div class="btnRow">
+        <select id="presetSel" aria-label="Saved presets"></select>
+        <button id="delPreset">Delete</button>
+      </div>
+      <div class="btnRow">
+        <input type="text" id="presetName" placeholder="name this preset" aria-label="Preset name">
+        <button id="savePreset">Save</button>
+      </div>
+      <div id="status" role="status"></div>
+      <div id="groups"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* src/rng.js */
+/* Seeded randomness. Everything in this app is a pure function of (seed, params, t)
+   so that a given preset always regenerates the identical network, and so that
+   headless frame capture can run out of order across workers. */
+window.CN = window.CN || {};
+
+CN.mulberry32 = function (a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    var t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+CN.hash2 = function (a, b) {
+  var h = 2166136261 >>> 0;
+  h = Math.imul(h ^ (a & 0xffff), 16777619);
+  h = Math.imul(h ^ (a >>> 16), 16777619);
+  h = Math.imul(h ^ (b & 0xffff), 16777619);
+  h = Math.imul(h ^ (b >>> 16), 16777619);
+  h ^= h >>> 13; h = Math.imul(h, 1274126177); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+};
+
+CN.hash3 = function (a, b, c) {
+  return CN.hash2((CN.hash2(a, b) * 4294967296) | 0, c);
+};
+
+/* ---- easing ---------------------------------------------------------- */
+CN.EASES = {
+  'none':        function (x) { return x; },
+  'power2.out':  function (x) { return 1 - Math.pow(1 - x, 2); },
+  'power3.out':  function (x) { return 1 - Math.pow(1 - x, 3); },
+  'power4.out':  function (x) { return 1 - Math.pow(1 - x, 4); },
+  'expo.out':    function (x) { return x >= 1 ? 1 : 1 - Math.pow(2, -10 * x); },
+  'power2.inOut':function (x) { return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; }
+};
+
+/* ---- colour ---------------------------------------------------------- */
+CN.hexToRgb = function (h) {
+  h = String(h).replace('#', '');
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  var n = parseInt(h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+
+CN.mixRgb = function (a, b, t) {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+};
+
+/* Multiply a colour by a brightness and return a css string. Cached, because
+   this runs a few thousand times a frame. */
+var _cc = Object.create(null);
+CN.shade = function (rgb, b, alpha) {
+  if (b > 1) b = 1; if (b < 0) b = 0;
+  var r = (rgb[0] * b) | 0, g = (rgb[1] * b) | 0, bl = (rgb[2] * b) | 0;
+  if (alpha != null && alpha < 1) return 'rgba(' + r + ',' + g + ',' + bl + ',' + alpha + ')';
+  var k = (r << 16) | (g << 8) | bl;
+  var v = _cc[k];
+  if (v === undefined) { v = _cc[k] = 'rgb(' + r + ',' + g + ',' + bl + ')'; }
+  return v;
+};
+</script>
+<script>
+/* src/params.js */
+/* The parameter schema. This single object drives three things: the control
+   panel is generated from it, the generator reads from it, and a preset is
+   just a flat {key: value} snapshot of it. Add a control here and it appears
+   in the UI with no other change. */
+window.CN = window.CN || {};
+
+CN.SCHEMA = [
+  { group: 'Output', items: [
+    { key: 'resolution', label: 'Export resolution', type: 'enum', value: '1080p', options: ['1080p', '4K UHD'] }
+  ] },
+  {
+    group: 'Network', items: [
+      { key: 'seed', label: 'Seed', type: 'int', value: 7, min: 1, max: 99999, step: 1, reroll: true },
+      { key: 'roots', label: 'Main chips', type: 'int', value: 1, min: 1, max: 3, step: 1 },
+      { key: 'rootSpread', label: 'Main chip spacing', type: 'float', value: 260, min: 80, max: 700, step: 10 },
+      { key: 'depth', label: 'Generations', type: 'int', value: 4, min: 1, max: 7, step: 1 },
+      { key: 'branchRoot', label: 'Branches from main', type: 'int', value: 10, min: 2, max: 28, step: 1 },
+      { key: 'branch', label: 'Branches per chip', type: 'float', value: 2.6, min: 1, max: 8, step: 0.1 },
+      { key: 'branchFalloff', label: 'Branch falloff', type: 'float', value: 0.80, min: 0.3, max: 1.2, step: 0.01 },
+      { key: 'spread', label: 'Fan angle', type: 'float', value: 58, min: 5, max: 180, step: 1, unit: 'deg' },
+      { key: 'crossLinks', label: 'Cross links', type: 'float', value: 0.12, min: 0, max: 1, step: 0.01 }
+    ]
+  },
+  {
+    group: 'Traces', items: [
+      { key: 'bundle', label: 'Lines per connection', type: 'float', value: 5, min: 1, max: 14, step: 1 },
+      { key: 'bundleFalloff', label: 'Lines falloff', type: 'float', value: 0.62, min: 0.3, max: 1.1, step: 0.01 },
+      { key: 'busPitch', label: 'Line spacing', type: 'float', value: 7, min: 1.5, max: 22, step: 0.5 },
+      { key: 'stubs', label: 'Dead-end stubs per chip', type: 'float', value: 1.6, min: 0, max: 8, step: 0.1 },
+      { key: 'stubLen', label: 'Stub length', type: 'float', value: 95, min: 20, max: 400, step: 5 },
+      { key: 'rootPins', label: 'Pins per side on main', type: 'int', value: 14, min: 4, max: 30, step: 1 },
+      { key: 'chipVariety', label: 'Chip variety', type: 'float', value: 1, min: 0, max: 1, step: 0.01 }
+    ]
+  },
+  {
+    group: 'Geometry', items: [
+      { key: 'edgeLen', label: 'Trace length', type: 'float', value: 230, min: 60, max: 700, step: 5 },
+      { key: 'edgeLenVar', label: 'Length variation', type: 'float', value: 0.35, min: 0, max: 1, step: 0.01 },
+      { key: 'edgeLenFalloff', label: 'Length falloff', type: 'float', value: 0.82, min: 0.4, max: 1.3, step: 0.01 },
+      { key: 'chipSize', label: 'Main chip size', type: 'float', value: 185, min: 50, max: 420, step: 5 },
+      { key: 'sizeFalloff', label: 'Chip size falloff', type: 'float', value: 0.64, min: 0.3, max: 0.98, step: 0.01 },
+      { key: 'jitter', label: 'Position jitter', type: 'float', value: 0.32, min: 0, max: 1, step: 0.01 },
+      { key: 'grid', label: 'Grid snap', type: 'int', value: 8, min: 1, max: 40, step: 1 },
+      { key: 'diagonal', label: 'Diagonal bias', type: 'float', value: 0.5, min: 0, max: 1, step: 0.01 },
+      { key: 'zoom', label: 'Zoom', type: 'float', value: 1, min: 0.15, max: 3, step: 0.01 }
+    ]
+  },
+  {
+    group: 'Animation', items: [
+      { key: 'hop', label: 'Pause per generation', type: 'float', value: 0.10, min: 0, max: 1.5, step: 0.01, unit: 's' },
+      { key: 'edgeDur', label: 'Trace draw time', type: 'float', value: 0.55, min: 0.05, max: 3, step: 0.01, unit: 's' },
+      { key: 'lenPower', label: 'Long traces draw slower', type: 'float', value: 0.5, min: 0, max: 1, step: 0.01 },
+      { key: 'sibStagger', label: 'Stagger between siblings', type: 'float', value: 0.05, min: 0, max: 0.6, step: 0.005, unit: 's' },
+      { key: 'busStagger', label: 'Stagger within a bundle', type: 'float', value: 0.02, min: 0, max: 0.3, step: 0.005, unit: 's' },
+      { key: 'timeJitter', label: 'Timing randomness', type: 'float', value: 0.05, min: 0, max: 0.6, step: 0.005, unit: 's' },
+      { key: 'chipDur', label: 'Chip appear time', type: 'float', value: 0.30, min: 0.05, max: 2, step: 0.01, unit: 's' },
+      { key: 'chipMode', label: 'Chip appears by', type: 'enum', value: 'dissolve', options: ['dissolve', 'pop', 'draw', 'fade'] },
+      { key: 'ease', label: 'Trace easing', type: 'enum', value: 'power2.out', options: ['none', 'power2.out', 'power3.out', 'power4.out', 'expo.out', 'power2.inOut'] },
+      { key: 'holdEnd', label: 'Hold after build', type: 'float', value: 1.0, min: 0, max: 6, step: 0.1, unit: 's' },
+      { key: 'animateOut', label: 'Animate out from centre', type: 'bool', value: true },
+      { key: 'outSpeed', label: 'Exit speed', type: 'float', value: 1.4, min: 0.25, max: 4, step: 0.05, unit: '×' },
+      { key: 'outHold', label: 'Hold after exit', type: 'float', value: 0.3, min: 0, max: 4, step: 0.1, unit: 's' },
+      { key: 'fps', label: 'Frame rate', type: 'int', value: 30, min: 12, max: 60, step: 1 }
+    ]
+  },
+  {
+    group: 'Look', items: [
+      { key: 'lineWidth', label: 'Trace width', type: 'float', value: 2.6, min: 0.4, max: 10, step: 0.1 },
+      { key: 'dither', label: '1-bit dither', type: 'bool', value: true },
+      { key: 'ditherScale', label: 'Dither dot size', type: 'int', value: 1, min: 1, max: 4, step: 1 },
+      { key: 'bloom', label: 'Bloom', type: 'float', value: 0.35, min: 0, max: 2, step: 0.01 },
+      { key: 'bloomRadius', label: 'Bloom spread', type: 'float', value: 4, min: 1, max: 30, step: 0.5 },
+      { key: 'grain', label: 'Grain', type: 'float', value: 0.02, min: 0, max: 0.2, step: 0.005 },
+      { key: 'black', label: 'Black point', type: 'float', value: 0.045, min: 0, max: 0.25, step: 0.005 },
+      { key: 'flicker', label: 'Pad flicker', type: 'float', value: 0.25, min: 0, max: 1, step: 0.01 }
+    ]
+  },
+  {
+    group: 'Colour', items: [
+      { key: 'palette', label: 'Palette', type: 'palette', value: 'Mono' },
+      { key: 'cBg', label: 'Background', type: 'color', value: '#000000' },
+      { key: 'transparent', label: 'Transparent background', type: 'bool', value: false },
+      { key: 'cTrace', label: 'Traces', type: 'color', value: '#ffffff' },
+      { key: 'cBody', label: 'Chip body', type: 'color', value: '#141414' },
+      { key: 'cEdge', label: 'Chip outline', type: 'color', value: '#ffffff' },
+      { key: 'cPad', label: 'Pads and pins', type: 'color', value: '#ffffff' },
+      { key: 'cAccent', label: 'Accent / hot pads', type: 'color', value: '#ffffff' },
+      { key: 'cGlow', label: 'Glow tint', type: 'color', value: '#ffffff' },
+      { key: 'depthTint', label: 'Tint by generation', type: 'float', value: 0, min: 0, max: 1, step: 0.01 }
+    ]
+  }
+];
+
+/* Palette presets. Picking one writes the colour fields; the pickers stay live
+   afterwards, so a palette is a starting point and not a lock. */
+CN.PALETTES = {
+  'Mono':        { cBg: '#000000', cTrace: '#ffffff', cBody: '#141414', cEdge: '#ffffff', cPad: '#ffffff', cAccent: '#ffffff', cGlow: '#ffffff' },
+  'Amber CRT':   { cBg: '#0a0603', cTrace: '#ff9c1a', cBody: '#1b1004', cEdge: '#ffb347', cPad: '#ffce7a', cAccent: '#fff0cf', cGlow: '#ff9c1a' },
+  'Cyan':        { cBg: '#00070c', cTrace: '#2fc6f5', cBody: '#061a24', cEdge: '#6fdcff', cPad: '#b6edff', cAccent: '#ffffff', cGlow: '#2fc6f5' },
+  'Terminal':    { cBg: '#000804', cTrace: '#2bd96e', cBody: '#03190d', cEdge: '#5df09a', cPad: '#b6ffd2', cAccent: '#e8fff2', cGlow: '#2bd96e' },
+  'Ultraviolet': { cBg: '#05020c', cTrace: '#7b5cff', cBody: '#120a26', cEdge: '#a98fff', cPad: '#e0d6ff', cAccent: '#ff4fd8', cGlow: '#8f6cff' },
+  'Blueprint':   { cBg: '#041020', cTrace: '#8fb9e8', cBody: '#07203c', cEdge: '#cfe4ff', cPad: '#ffffff', cAccent: '#ffd36e', cGlow: '#8fb9e8' },
+  'Copper':      { cBg: '#07040a', cTrace: '#c9743a', cBody: '#1a0f08', cEdge: '#e9a56a', cPad: '#ffd9ae', cAccent: '#fff2e0', cGlow: '#c9743a' },
+  'Hot red':     { cBg: '#0a0000', cTrace: '#ff3b2f', cBody: '#1d0503', cEdge: '#ff7a68', cPad: '#ffc9bf', cAccent: '#ffffff', cGlow: '#ff3b2f' }
+};
+
+CN.defaults = function () {
+  var o = {};
+  for (var g = 0; g < CN.SCHEMA.length; g++) {
+    var items = CN.SCHEMA[g].items;
+    for (var i = 0; i < items.length; i++) o[items[i].key] = items[i].value;
+  }
+  return o;
+};
+
+CN.outputSize = function (P) {
+  return P.resolution === '4K UHD'
+    ? { width: 3840, height: 2160, supersample: 1 }
+    : { width: 1920, height: 1080, supersample: 2 };
+};
+
+/* Imported presets are data. Clamp them to the same ranges as the controls. */
+CN.normalize = function (input) {
+  var out = CN.defaults();
+  input = input || {};
+  CN.SCHEMA.forEach(function (g) { g.items.forEach(function (it) {
+    var v = input[it.key];
+    if (v == null) return;
+    if (it.type === 'int' || it.type === 'float') {
+      v = Number(v);
+      if (!Number.isFinite(v)) return;
+      v = Math.max(it.min, Math.min(it.max, v));
+      out[it.key] = it.type === 'int' ? Math.round(v) : v;
+    } else if (it.type === 'bool') out[it.key] = v === true;
+    else if (it.type === 'color' && /^#[a-f\d]{6}$/i.test(v)) out[it.key] = v;
+    else if (it.type === 'enum' && it.options.indexOf(v) !== -1) out[it.key] = v;
+    else if (it.type === 'palette' && Object.prototype.hasOwnProperty.call(CN.PALETTES, v)) out[it.key] = v;
+  }); });
+  return out;
+};
+
+CN.STARTERS = {
+  'Single hub': { roots: 1, depth: 3, branchRoot: 8, branch: 2.6, bundle: 5, seed: 7 },
+  'Twin hubs': { roots: 2, rootSpread: 390, depth: 3, branchRoot: 6, branch: 2.2, bundle: 5, seed: 42 },
+  'Three hubs': { roots: 3, rootSpread: 460, depth: 3, branchRoot: 5, branch: 2, bundle: 4, seed: 81 },
+  'Dense circuitry': { roots: 1, depth: 4, branchRoot: 12, branch: 3, bundle: 9, stubs: 3, seed: 23 },
+  'Sparse branches': { roots: 1, depth: 3, branchRoot: 5, branch: 2, bundle: 3, stubs: 0.5, edgeLen: 300, seed: 15 }
+};
+
+CN.itemFor = function (key) {
+  for (var g = 0; g < CN.SCHEMA.length; g++) {
+    var items = CN.SCHEMA[g].items;
+    for (var i = 0; i < items.length; i++) if (items[i].key === key) return items[i];
+  }
+  return null;
+};
+
+/* Which parameters change the geometry. Changing anything else (colour,
+   bloom, easing, timing) must not rebuild the network, or the board would
+   reshuffle every time you drag a colour picker. */
+CN.STRUCTURAL = [
+  'seed', 'roots', 'rootSpread', 'depth', 'branchRoot', 'branch', 'branchFalloff',
+  'spread', 'crossLinks', 'edgeLen', 'edgeLenVar', 'edgeLenFalloff', 'chipSize',
+  'sizeFalloff', 'jitter', 'grid', 'diagonal',
+  'bundle', 'bundleFalloff', 'busPitch', 'stubs', 'stubLen', 'rootPins', 'chipVariety'
+];
+
+/* Which parameters change the clock. These need the timing recomputed but not
+   the geometry rebuilt. */
+CN.TEMPORAL = [
+  'hop', 'edgeDur', 'lenPower', 'sibStagger', 'busStagger', 'timeJitter', 'chipDur', 'holdEnd',
+  'animateOut', 'outSpeed', 'outHold'
+];
+</script>
+<script>
+/* src/chips.js */
+/* Component library.
+
+   The shapes are taken from the reference board: pin-grid packages, BGA-style
+   pad blocks, two-sided SOICs, the three-circle cluster in a dotted box, pad
+   grids, big round parts, plain tiles, caps, connector strips, dot grids and
+   vias. One repeated chip type is what made the first version look like
+   wallpaper; the variety is the point. */
+window.CN = window.CN || {};
+
+/* Kind and footprint are decided when the node is created, because routing
+   needs the footprint during growth - the geometry itself is built later. */
+CN.pickKind = function (size, depth, rnd, P) {
+  var variety = P.chipVariety == null ? 1 : P.chipVariety;
+  var r = rnd();
+  if (depth === 0) return r < 0.55 ? 'qfp' : 'bga';
+  if (size < 26) return 'via';
+  if (r > variety) return size < 58 ? 'cap' : 'qfp';   /* variety 0 = all one type */
+
+  if (size < 58) {
+    if (r < 0.32) return 'cap';
+    if (r < 0.55) return 'tile';
+    if (r < 0.78) return 'padBlock';
+    return 'dotGrid';
+  }
+  if (size < 125) {
+    if (r < 0.20) return 'soic';
+    if (r < 0.38) return 'padBlock';
+    if (r < 0.54) return 'triCircle';
+    if (r < 0.68) return 'bigRound';
+    if (r < 0.82) return 'connector';
+    return 'qfp';
+  }
+  if (r < 0.42) return 'qfp';
+  if (r < 0.70) return 'bga';
+  if (r < 0.86) return 'soic';
+  return 'triCircle';
+};
+
+CN.kindBox = function (kind, size) {
+  switch (kind) {
+    case 'soic':      return [size * 0.50, size * 0.31];
+    case 'connector': return [size * 0.50, size * 0.23];
+    case 'cap':       return [size * 0.50, size * 0.27];
+    case 'padBlock':  return [size * 0.50, size * 0.35];
+    case 'tile':      return [size * 0.44, size * 0.44];
+    default:          return [size * 0.50, size * 0.50];
+  }
+};
+
+CN.buildChip = function (node, rnd, P) {
+  var x = node.x, y = node.y, hw = node.hw, hh = node.hh, s = node.size, pr = [];
+
+  function R(px, py, w, h, role, b, cr, flick) {
+    pr.push({ k: 'r', x: px, y: py, w: w, h: h, role: role, b: b, cr: cr || 0, flick: flick || 0 });
+  }
+  function O(px, py, w, h, role, b, lw, cr, dash) {
+    pr.push({ k: 'o', x: px, y: py, w: w, h: h, role: role, b: b, lw: lw, cr: cr || 0, dash: dash || 0 });
+  }
+  function C(px, py, r, role, b, flick) { pr.push({ k: 'c', x: px, y: py, r: r, role: role, b: b, flick: flick || 0 }); }
+  function G(px, py, r, role, b, lw) { pr.push({ k: 'g', x: px, y: py, r: r, role: role, b: b, lw: lw }); }
+
+  /* dotted silkscreen box, the thing that frames a lot of parts on the board */
+  function silk(m) {
+    O(x - hw * m, y - hh * m, hw * 2 * m, hh * 2 * m, 'edge', 0.32,
+      Math.max(0.5, s * 0.011), 2, Math.max(1.1, s * 0.017));
+  }
+  /* pins along the four sides */
+  function pins(sides, count, len, w) {
+    for (var si = 0; si < sides.length; si++) {
+      var side = sides[si];
+      var horiz = side === 0 || side === 2;
+      var span = (horiz ? hw : hh) * 1.7, pitch = span / Math.max(1, count - 1);
+      for (var q = 0; q < count; q++) {
+        var o = -span / 2 + pitch * q, b = 0.76 + rnd() * 0.24;
+        if (side === 0) R(x + o - w / 2, y - hh - len, w, len, 'pad', b);
+        else if (side === 1) R(x + hw, y + o - w / 2, len, w, 'pad', b);
+        else if (side === 2) R(x + o - w / 2, y + hh, w, len, 'pad', b);
+        else R(x - hw - len, y + o - w / 2, len, w, 'pad', b);
+      }
+    }
+  }
+
+  var K = node.kind, pinLen = Math.max(3, s * 0.08), pinW = Math.max(1.6, s * 0.028);
+
+  if (K === 'via') {
+    G(x, y, hw * 0.80, 'accent', 0.95, Math.max(0.7, s * 0.13));
+    C(x, y, hw * 0.30, 'pad', 0.9);
+
+  } else if (K === 'cap') {
+    R(x - hw, y - hh, hw * 0.82, hh * 2, 'pad', 0.92, 1.5, rnd() < 0.3 ? 1 : 0);
+    R(x + hw * 0.18, y - hh, hw * 0.82, hh * 2, 'pad', 0.92, 1.5);
+
+  } else if (K === 'tile') {
+    O(x - hw, y - hh, hw * 2, hh * 2, 'edge', 0.85, Math.max(0.8, s * 0.02), s * 0.10);
+    R(x - hw + 2, y - hh + 2, hw * 2 - 4, hh * 2 - 4, 'pad', 0.55, s * 0.09);
+    /* the diagonal highlight these tiles carry on the reference board */
+    R(x - hw * 0.55, y - hh * 0.55, hw * 1.1, hh * 0.30, 'accent', 0.85, s * 0.04);
+
+  } else if (K === 'dotGrid') {
+    var dc = 4 + ((rnd() * 4) | 0), dr2 = 4 + ((rnd() * 4) | 0);
+    O(x - hw, y - hh, hw * 2, hh * 2, 'edge', 0.38, Math.max(0.5, s * 0.014), 1);
+    for (var i = 0; i < dc; i++) {
+      for (var j = 0; j < dr2; j++) {
+        C(x - hw + (hw * 2) * (i + 0.5) / dc, y - hh + (hh * 2) * (j + 0.5) / dr2,
+          Math.min(hw / dc, hh / dr2) * 0.40, 'pad', 0.55 + rnd() * 0.45, rnd() < 0.2 ? 1 : 0);
+      }
+    }
+
+  } else if (K === 'padBlock') {
+    var cols = 2 + ((rnd() * 4) | 0), rows = 2;
+    silk(1.18);
+    var cw = (hw * 2) / cols, ch = (hh * 2) / rows;
+    for (var a = 0; a < cols; a++) {
+      for (var b2 = 0; b2 < rows; b2++) {
+        R(x - hw + cw * a + cw * 0.14, y - hh + ch * b2 + ch * 0.14,
+          cw * 0.72, ch * 0.72, 'pad', 0.6 + rnd() * 0.4, cw * 0.14, rnd() < 0.25 ? 1 : 0);
+      }
+    }
+
+  } else if (K === 'connector') {
+    O(x - hw, y - hh, hw * 2, hh * 2, 'edge', 0.62, Math.max(0.6, s * 0.015), 2);
+    var cn = 3 + ((rnd() * 6) | 0), cwi = (hw * 2) / cn;
+    for (var ci = 0; ci < cn; ci++) {
+      R(x - hw + cwi * ci + cwi * 0.22, y - hh * 0.55, cwi * 0.56, hh * 1.1, 'pad', 0.85);
+    }
+
+  } else if (K === 'bigRound') {
+    silk(1.22);
+    O(x - hw, y - hh, hw * 2, hh * 2, 'edge', 0.52, Math.max(0.6, s * 0.014), 2);
+    C(x, y, hw * 0.72, 'body', 1);
+    G(x, y, hw * 0.72, 'edge', 0.95, Math.max(0.8, s * 0.022));
+    R(x + hw * 0.30, y - hh * 0.22, hw * 0.62, hh * 0.44, 'accent', 0.92, 2);
+
+  } else if (K === 'triCircle') {
+    /* three circles in a triangle plus a rounded square - the most
+       recognisable part on the reference board */
+    silk(1.20);
+    var rr = hw * 0.34;
+    C(x - hw * 0.34, y - hh * 0.30, rr, 'pad', 0.88, rnd() < 0.3 ? 1 : 0);
+    C(x - hw * 0.34, y + hh * 0.34, rr, 'pad', 0.88);
+    C(x + hw * 0.06, y + hh * 0.02, rr * 0.92, 'pad', 0.72);
+    R(x + hw * 0.26, y - hh * 0.36, hw * 0.62, hh * 0.68, 'pad', 0.80, hw * 0.10);
+
+  } else if (K === 'soic') {
+    O(x - hw, y - hh, hw * 2, hh * 2, 'edge', 0.90, Math.max(1, s * 0.016), 2);
+    R(x - hw + 2, y - hh + 2, hw * 2 - 4, hh * 2 - 4, 'body', 1, 2);
+    C(x - hw + hh * 0.30, y - hh * 0.52, hh * 0.13, 'accent', 0.92);
+    R(x - hw * 0.34, y - hh * 0.40, hw * 0.78, hh * 0.80, 'pad', 0.62, 2);
+    pins([0, 2], Math.max(3, Math.round(hw / 11)), pinLen, pinW);
+
+  } else if (K === 'bga') {
+    O(x - hw, y - hh, hw * 2, hh * 2, 'edge', 0.92, Math.max(1.1, s * 0.015), s * 0.04);
+    R(x - hw * 0.92, y - hh * 0.92, hw * 1.84, hh * 1.84, 'body', 1, s * 0.03);
+    var bg = rnd() < 0.5 ? 2 : 3, bspan = hw * 1.30, bcell = bspan / bg, bpw = bcell * 0.76;
+    for (var p1 = 0; p1 < bg; p1++) {
+      for (var p2 = 0; p2 < bg; p2++) {
+        R(x - bspan / 2 + bcell * p1 + (bcell - bpw) / 2,
+          y - bspan / 2 + bcell * p2 + (bcell - bpw) / 2,
+          bpw, bpw, 'pad', 0.70 + rnd() * 0.30, bpw * 0.22, rnd() < 0.2 ? 1 : 0);
+      }
+    }
+    pins([0, 2], Math.max(6, Math.round(hw / 7)), pinLen * 0.8, pinW * 0.8);
+
+  } else {  /* qfp */
+    silk(1.20);
+    O(x - hw, y - hh, hw * 2, hh * 2, 'edge', 0.92, Math.max(1.1, s * 0.015), s * 0.04);
+    R(x - hw * 0.93, y - hh * 0.93, hw * 1.86, hh * 1.86, 'body', 1, s * 0.03);
+    var g = s > 150 ? 3 : 2, ispan = hw * 1.05, cell = ispan / g, pw = cell * 0.74;
+    for (var u = 0; u < g; u++) {
+      for (var v = 0; v < g; v++) {
+        R(x - ispan / 2 + cell * u + (cell - pw) / 2, y - ispan / 2 + cell * v + (cell - pw) / 2,
+          pw, pw, 'pad', 0.72 + rnd() * 0.28, pw * 0.14, rnd() < 0.22 ? 1 : 0);
+      }
+    }
+    C(x - hw + s * 0.10, y - hh + s * 0.10, s * 0.022, 'accent', 0.95);
+    pins([0, 1, 2, 3], node.pinCount || Math.max(3, Math.round(s / 22)), pinLen, pinW);
+  }
+
+  node.prims = pr;
+  var pad = (K === 'qfp' || K === 'soic' || K === 'bga') ? pinLen : 0;
+  node.box = { x0: x - hw - pad, y0: y - hh - pad, x1: x + hw + pad, y1: y + hh + pad };
+};
+</script>
+<script>
+/* src/network.js */
+/* The network. A chip network is a TREE grown outward in generations:
+   root chip(s) -> traces -> chips -> traces -> chips, with lateral cross links
+   and dead-end stubs added at the end.
+
+   A connection is a BUNDLE of parallel traces, not a single line - that is
+   what gives the board its density and what makes a main chip look like it is
+   driving everything rather than merely touching it. Traces leave from real
+   pin positions, so the fan-out lines up with the package. */
+window.CN = window.CN || {};
+
+(function () {
+  var TAU = Math.PI * 2, DEG = Math.PI / 180;
+
+  /* Screen coords: y runs down. 0=E 1=S 2=W 3=N. */
+  var SIDE_N = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  var SIDE_T = [[0, 1], [-1, 0], [0, -1], [1, 0]];
+
+  function sideOf(ang) {
+    var a = ((ang % TAU) + TAU) % TAU;
+    if (a < Math.PI * 0.25 || a >= Math.PI * 1.75) return 0;
+    if (a < Math.PI * 0.75) return 1;
+    if (a < Math.PI * 1.25) return 2;
+    return 3;
+  }
+  /* How far the package reaches along the side's normal, and along the side */
+  function extN(n, side) { return (side === 0 || side === 2) ? n.hw : n.hh; }
+  function extT(n, side) { return (side === 0 || side === 2) ? n.hh : n.hw; }
+
+  function dogleg(A, B, diagFirst) {
+    var dx = B[0] - A[0], dy = B[1] - A[1];
+    var adx = Math.abs(dx), ady = Math.abs(dy);
+    var sx = dx < 0 ? -1 : 1, sy = dy < 0 ? -1 : 1;
+    if (adx < 1 && ady < 1) return [];
+    if (adx > ady) {
+      if (diagFirst) return [A[0] + sx * ady, A[1] + sy * ady];
+      return [A[0] + sx * (adx - ady), A[1]];
+    }
+    if (diagFirst) return [A[0] + sx * adx, A[1] + sy * adx];
+    return [A[0], A[1] + sy * (ady - adx)];
+  }
+
+  function polyMeta(pts) {
+    var segs = [0], len = 0;
+    for (var i = 2; i < pts.length; i += 2) {
+      len += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
+      segs.push(len);
+    }
+    return { segs: segs, len: len };
+  }
+
+  CN.buildNetwork = function (P) {
+    var rnd = CN.mulberry32(P.seed);
+    var nodes = [], edges = [], boxes = [], limited = false;
+    var MAX_NODES = 600;
+    var snap = P.grid > 1 ? function (v) { return Math.round(v / P.grid) * P.grid; }
+                          : function (v) { return v; };
+
+    function freeAt(x, y, r) {
+      for (var i = 0; i < boxes.length; i++) {
+        var b = boxes[i];
+        if (Math.abs(x - b[0]) < r + b[2] && Math.abs(y - b[1]) < r + b[2]) return false;
+      }
+      return true;
+    }
+    function claim(x, y, r) { boxes.push([x, y, r]); }
+
+    function addNode(o) {
+      o.id = nodes.length;
+      o.children = [];
+      o.kind = CN.pickKind(o.size, o.depth, rnd, P);
+      var bx = CN.kindBox(o.kind, o.size);
+      o.hw = bx[0]; o.hh = bx[1];
+      /* pin count up front: the router snaps traces to pins, so the geometry
+         and the fan-out have to agree on it */
+      if (o.kind === 'qfp') o.pinCount = o.depth === 0 ? P.rootPins : Math.max(4, Math.round(o.size / 20));
+      else if (o.kind === 'soic') o.pinCount = Math.max(3, Math.round(o.hw / 11));
+      else if (o.kind === 'bga') o.pinCount = o.depth === 0 ? P.rootPins : Math.max(6, Math.round(o.hw / 7));
+      else o.pinCount = 0;
+      nodes.push(o);
+      return o;
+    }
+
+    function snapToPin(n, side, off) {
+      if (!n.pinCount || n.pinCount < 2) return off;
+      var span = extT(n, side) * 1.7, pitch = span / (n.pinCount - 1);
+      var idx = Math.round((off + span / 2) / pitch);
+      if (idx < 0) idx = 0;
+      if (idx > n.pinCount - 1) idx = n.pinCount - 1;
+      return -span / 2 + pitch * idx;
+    }
+
+    function bundleAt(depth) {
+      return Math.max(1, Math.round(P.bundle * Math.pow(P.bundleFalloff, depth)));
+    }
+
+    /* ---- roots ------------------------------------------------------- */
+    var frontier = [];
+    for (var i = 0; i < P.roots; i++) {
+      var a0 = P.roots === 1 ? 0 : (i / P.roots) * TAU + rnd() * 0.6;
+      var spacing = Math.max(P.rootSpread, P.chipSize * 1.65);
+      var r0 = P.roots === 1 ? 0 : spacing / (2 * Math.sin(Math.PI / P.roots));
+      var n0 = addNode({
+        x: snap(Math.cos(a0) * r0), y: snap(Math.sin(a0) * r0),
+        depth: 0, size: P.chipSize, dir: a0, parent: null, root: true
+      });
+      claim(n0.x, n0.y, Math.max(n0.hw, n0.hh) * 1.6);
+      frontier.push(n0);
+    }
+
+    /* ---- one connection, as a bundle of parallel traces -------------- */
+    function makeBundle(p, c, lane, laneCount, cross) {
+      var ang = Math.atan2(c.y - p.y, c.x - p.x);
+      var sA = sideOf(ang), sB = sideOf(ang + Math.PI);
+      var nA = SIDE_N[sA], tA = SIDE_T[sA], nB = SIDE_N[sB], tB = SIDE_T[sB];
+      var depth = cross ? Math.max(p.depth, c.depth) : p.depth;
+      var n = cross ? 1 : bundleAt(p.depth);
+
+      var lanePitch = Math.min(extT(p, sA) * 1.6 / Math.max(1, laneCount), extT(p, sA) * 0.95);
+      var laneOff = (lane - (laneCount - 1) / 2) * lanePitch;
+
+      /* the bus has to fit inside its lane AND on the child's side */
+      var bp = Math.min(P.busPitch, lanePitch / (n + 0.4), extT(c, sB) * 1.5 / (n + 0.4));
+      if (!(bp > 0.3)) bp = 0.6;
+
+      /* Both ends must shift in the SAME world direction or the traces cross
+         each other on the way over. */
+      var dotT = tA[0] * tB[0] + tA[1] * tB[1];
+      var flip = dotT < 0 ? -1 : 1;
+
+      var leadA = 9 + lane * 5 + rnd() * 6, leadB = 9 + rnd() * 6;
+      var usedPins = {};
+      var diagFirst = rnd() < P.diagonal;
+      var out = [];
+
+      for (var b = 0; b < n; b++) {
+        var o = (b - (n - 1) / 2) * bp;
+        var offA = snapToPin(p, sA, laneOff + o);
+        var offB = snapToPin(c, sB, o * flip);
+        var pair = offA.toFixed(4) + ':' + offB.toFixed(4);
+        if (usedPins[pair]) continue;
+        usedPins[pair] = true;
+        var pinA = [p.x + nA[0] * extN(p, sA) + tA[0] * offA,
+                    p.y + nA[1] * extN(p, sA) + tA[1] * offA];
+        var pinB = [c.x + nB[0] * extN(c, sB) + tB[0] * offB,
+                    c.y + nB[1] * extN(c, sB) + tB[1] * offB];
+        var A = [pinA[0] + nA[0] * leadA, pinA[1] + nA[1] * leadA];
+        var B = [pinB[0] + nB[0] * leadB, pinB[1] + nB[1] * leadB];
+        var pts = [pinA[0], pinA[1], A[0], A[1]];
+        var mid = dogleg(A, B, diagFirst);
+        for (var m = 0; m < mid.length; m += 2) pts.push(mid[m], mid[m + 1]);
+        pts.push(B[0], B[1], pinB[0], pinB[1]);
+        var meta = polyMeta(pts);
+        out.push({
+          from: p, to: c, depth: depth, pts: pts, segs: meta.segs, len: meta.len,
+          lane: lane, bus: b, busN: n, cross: !!cross,
+          w: 1 - Math.min(0.45, p.depth * 0.09)
+        });
+      }
+      return out;
+    }
+
+    /* ---- dead-end stubs ---------------------------------------------- */
+    function makeStubs(p) {
+      var k = Math.round(P.stubs * (0.7 + rnd() * 0.6));
+      var out = [];
+      for (var i = 0; i < k; i++) {
+        var sA = (rnd() * 4) | 0;
+        var nA = SIDE_N[sA], tA = SIDE_T[sA];
+        var off = snapToPin(p, sA, (rnd() - 0.5) * extT(p, sA) * 1.5);
+        var pin = [p.x + nA[0] * extN(p, sA) + tA[0] * off,
+                   p.y + nA[1] * extN(p, sA) + tA[1] * off];
+        var L = P.stubLen * (0.5 + rnd());
+        var lead = 8 + rnd() * 14;
+        var jog = L * (0.2 + rnd() * 0.35);
+        var d = Math.min(L * 0.3, 40) * (0.5 + rnd());
+        var sgn = rnd() < 0.5 ? 1 : -1;
+        var a1 = [pin[0] + nA[0] * lead, pin[1] + nA[1] * lead];
+        var a2 = [a1[0] + nA[0] * jog, a1[1] + nA[1] * jog];
+        var a3 = [a2[0] + nA[0] * d + tA[0] * sgn * d, a2[1] + nA[1] * d + tA[1] * sgn * d];
+        var tail = L * 0.3 * rnd();
+        var a4 = [a3[0] + nA[0] * tail, a3[1] + nA[1] * tail];
+        var pts = [pin[0], pin[1], a1[0], a1[1], a2[0], a2[1], a3[0], a3[1], a4[0], a4[1]];
+        var meta = polyMeta(pts);
+        out.push({
+          from: p, to: null, stub: true, depth: p.depth, pts: pts,
+          segs: meta.segs, len: meta.len,
+          tip: { x: a4[0], y: a4[1], r: Math.max(1.6, P.lineWidth * 1.5) },
+          w: 1 - Math.min(0.45, p.depth * 0.09)
+        });
+      }
+      return out;
+    }
+
+    /* ---- grow -------------------------------------------------------- */
+    for (var d = 0; d < P.depth; d++) {
+      var next = [];
+      for (var fi = 0; fi < frontier.length; fi++) {
+        var p = frontier[fi];
+        var k = d === 0 ? P.branchRoot
+                        : Math.max(1, Math.round(P.branch * Math.pow(P.branchFalloff, d - 1)));
+        var kids = [];
+        for (var j = 0; j < k; j++) {
+          if (nodes.length >= MAX_NODES) { limited = true; break; }
+          var ang;
+          if (p.depth === 0) {
+            ang = ((j + 0.5) / k) * TAU + (rnd() - 0.5) * (TAU / k) * P.jitter;
+          } else {
+            var frac = k === 1 ? 0 : (j / (k - 1) - 0.5);
+            ang = p.dir + frac * (P.spread * DEG) + (rnd() - 0.5) * P.jitter * 0.8;
+          }
+          var placed = null;
+          for (var tries = 0; tries < 7 && !placed; tries++) {
+            var aa = ang + (tries ? (rnd() - 0.5) * 0.55 : 0);
+            var len = P.edgeLen * Math.pow(P.edgeLenFalloff, d)
+                    * (1 + (rnd() - 0.5) * 2 * P.edgeLenVar) * (1 + tries * 0.14);
+            var size = Math.max(10, P.chipSize * Math.pow(P.sizeFalloff, d + 1));
+            var dist = len + Math.max(p.hw, p.hh) + size * 0.5;
+            var x = snap(p.x + Math.cos(aa) * dist);
+            var y = snap(p.y + Math.sin(aa) * dist);
+            if (!freeAt(x, y, size * 0.80)) continue;
+            placed = addNode({ x: x, y: y, depth: d + 1, size: size, dir: aa, parent: p });
+            claim(x, y, Math.max(placed.hw, placed.hh) * 1.45);
+          }
+          if (!placed) continue;
+          p.children.push(placed);
+          kids.push(placed);
+        }
+
+        /* bundle siblings by the side of the parent they leave from */
+        var bySide = {};
+        for (var q = 0; q < kids.length; q++) {
+          var sd = sideOf(Math.atan2(kids[q].y - p.y, kids[q].x - p.x));
+          (bySide[sd] = bySide[sd] || []).push(kids[q]);
+        }
+        for (var sk in bySide) {
+          var grp = bySide[sk], tv = SIDE_T[sk | 0];
+          grp.sort(function (u, v) {
+            return ((u.x - p.x) * tv[0] + (u.y - p.y) * tv[1])
+                 - ((v.x - p.x) * tv[0] + (v.y - p.y) * tv[1]);
+          });
+          for (var gi = 0; gi < grp.length; gi++) {
+            var bun = makeBundle(p, grp[gi], gi, grp.length);
+            for (var bb = 0; bb < bun.length; bb++) edges.push(bun[bb]);
+          }
+        }
+        for (var ni = 0; ni < kids.length; ni++) next.push(kids[ni]);
+      }
+      frontier = next;
+      if (!frontier.length) break;
+    }
+
+    /* ---- cross links ------------------------------------------------- */
+    var linkedPairs = {};
+    if (P.crossLinks > 0) {
+      for (var ci = 0; ci < nodes.length; ci++) {
+        var a = nodes[ci];
+        if (a.depth === 0 || rnd() > P.crossLinks) continue;
+        var best = null, bd = 1e9;
+        for (var cj = 0; cj < nodes.length; cj++) {
+          var b2 = nodes[cj];
+          if (b2 === a || b2 === a.parent || a === b2.parent || b2.depth === 0) continue;
+          if (Math.abs(b2.depth - a.depth) > 1) continue;
+          var dd = Math.hypot(b2.x - a.x, b2.y - a.y);
+          if (dd < bd && dd > (a.size + b2.size) * 0.65 && dd < P.edgeLen * 1.8) { bd = dd; best = b2; }
+        }
+        if (best) {
+          var pairKey = Math.min(a.id, best.id) + ':' + Math.max(a.id, best.id);
+          if (linkedPairs[pairKey]) continue;
+          linkedPairs[pairKey] = true;
+          var cb = makeBundle(a, best, 0, 1, true);
+          for (var cbi = 0; cbi < cb.length; cbi++) edges.push(cb[cbi]);
+        }
+      }
+    }
+
+    /* ---- stubs ------------------------------------------------------- */
+    if (P.stubs > 0) {
+      for (var si = 0; si < nodes.length; si++) {
+        if (nodes[si].kind === 'via' || nodes[si].kind === 'cap') continue;
+        var st = makeStubs(nodes[si]);
+        for (var sj = 0; sj < st.length; sj++) edges.push(st[sj]);
+      }
+    }
+
+    /* ---- bounds ------------------------------------------------------ */
+    var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (var bi = 0; bi < nodes.length; bi++) {
+      var nn = nodes[bi];
+      if (nn.x - nn.hw < x0) x0 = nn.x - nn.hw; if (nn.y - nn.hh < y0) y0 = nn.y - nn.hh;
+      if (nn.x + nn.hw > x1) x1 = nn.x + nn.hw; if (nn.y + nn.hh > y1) y1 = nn.y + nn.hh;
+    }
+    for (var ei = 0; ei < edges.length; ei++) {
+      var ep = edges[ei].pts;
+      for (var pi = 0; pi < ep.length; pi += 2) {
+        if (ep[pi] < x0) x0 = ep[pi]; if (ep[pi] > x1) x1 = ep[pi];
+        if (ep[pi + 1] < y0) y0 = ep[pi + 1]; if (ep[pi + 1] > y1) y1 = ep[pi + 1];
+      }
+    }
+
+    for (var gi2 = 0; gi2 < nodes.length; gi2++) CN.buildChip(nodes[gi2], rnd, P);
+
+    return {
+      nodes: nodes, edges: edges, limited: limited,
+      bounds: { x0: x0, y0: y0, x1: x1, y1: y1, w: x1 - x0, h: y1 - y0,
+                cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 }
+    };
+  };
+})();
+</script>
+<script>
+/* src/anim.js */
+/* Timing. The animation is a wave travelling out along the tree:
+
+     root chip appears -> its traces draw -> the chips they land on appear
+     -> their traces draw -> ...
+
+   Every element's start time comes from its parent's, not from where it sits
+   on screen. A connection is a bundle of parallel traces, so the chip at the
+   far end waits for the LAST trace in its bundle to arrive. */
+window.CN = window.CN || {};
+
+CN.timeNetwork = function (net, P) {
+  var rnd = CN.mulberry32((P.seed ^ 0x9e3779b9) >>> 0);
+  var i, n, e;
+
+  var byParent = {}, stubsBy = {}, crossEdges = [];
+  for (i = 0; i < net.edges.length; i++) {
+    e = net.edges[i];
+    e.t0 = null;
+    if (e.stub) { (stubsBy[e.from.id] = stubsBy[e.from.id] || []).push(e); continue; }
+    if (e.cross) { crossEdges.push(e); continue; }
+    var m = byParent[e.from.id] || (byParent[e.from.id] = { order: [], byChild: {} });
+    if (!m.byChild[e.to.id]) { m.byChild[e.to.id] = []; m.order.push(e.to); }
+    m.byChild[e.to.id].push(e);
+  }
+
+  var refLen = Math.max(1, P.edgeLen);
+  function edgeDur(len) {
+    return Math.max(0.02, P.edgeDur * Math.pow(Math.max(0.15, len / refLen), P.lenPower));
+  }
+
+  for (i = 0; i < net.nodes.length; i++) net.nodes[i].tIn = null;
+
+  var queue = [], head = 0, total = 0;
+  for (i = 0; i < net.nodes.length; i++) {
+    n = net.nodes[i];
+    if (n.depth === 0) { n.tIn = 0; n.dur = P.chipDur; queue.push(n); }
+  }
+
+  function timeStubs(p, ready) {
+    var sts = stubsBy[p.id];
+    if (!sts) return;
+    for (var s = 0; s < sts.length; s++) {
+      sts[s].t0 = ready + P.hop * 0.5 + rnd() * 0.45;
+      sts[s].dur = edgeDur(sts[s].len);
+      if (sts[s].t0 + sts[s].dur > total) total = sts[s].t0 + sts[s].dur;
+    }
+  }
+
+  while (head < queue.length) {
+    var p = queue[head++];
+    var ready = p.tIn + p.dur;
+    if (ready > total) total = ready;
+
+    var map = byParent[p.id];
+    if (map) {
+      for (var j = 0; j < map.order.length; j++) {
+        var c = map.order[j];
+        var es = map.byChild[c.id];
+        var base = ready + P.hop + j * P.sibStagger + (rnd() - 0.5) * 2 * P.timeJitter;
+        if (base < ready) base = ready;
+        var arrive = base;
+        for (var b = 0; b < es.length; b++) {
+          es[b].t0 = base + b * P.busStagger;
+          es[b].dur = edgeDur(es[b].len);
+          var end = es[b].t0 + es[b].dur;
+          if (end > arrive) arrive = end;
+        }
+        c.tIn = arrive;
+        c.dur = P.chipDur;
+        if (c.tIn + c.dur > total) total = c.tIn + c.dur;
+        queue.push(c);
+      }
+    }
+    timeStubs(p, ready);
+  }
+
+  /* cross links wait until both ends exist */
+  for (i = 0; i < crossEdges.length; i++) {
+    e = crossEdges[i];
+    var ta = (e.from.tIn || 0) + (e.from.dur || 0);
+    var tb = (e.to.tIn || 0) + (e.to.dur || 0);
+    e.t0 = Math.max(ta, tb) + P.hop * 0.5 + rnd() * 0.25;
+    e.dur = edgeDur(e.len);
+    if (e.t0 + e.dur > total) total = e.t0 + e.dur;
+  }
+
+  /* anything the walk never reached must still become visible */
+  for (i = 0; i < net.nodes.length; i++) {
+    n = net.nodes[i];
+    if (n.tIn == null) { n.tIn = 0; n.dur = P.chipDur; timeStubs(n, n.dur); }
+    if (n.tIn + n.dur > total) total = n.tIn + n.dur;
+  }
+  for (i = 0; i < net.edges.length; i++) {
+    e = net.edges[i];
+    if (e.t0 == null) {
+      e.t0 = (e.from.tIn || 0) + (e.from.dur || 0);
+      e.dur = edgeDur(e.len);
+      if (e.t0 + e.dur > total) total = e.t0 + e.dur;
+    }
+  }
+
+  net.build = total;
+  net.exitStart = total + P.holdEnd;
+  var exitScale = 1 / Math.max(0.25, P.outSpeed || 1.4);
+  for (i = 0; i < net.nodes.length; i++) {
+    n = net.nodes[i];
+    n.tOut = P.animateOut ? net.exitStart + n.tIn * exitScale : Infinity;
+    n.outDur = n.dur * exitScale;
+  }
+  for (i = 0; i < net.edges.length; i++) {
+    e = net.edges[i];
+    e.tOut = P.animateOut ? net.exitStart + e.t0 * exitScale : Infinity;
+    e.outDur = e.dur * exitScale;
+  }
+  net.exitEnd = P.animateOut ? net.exitStart + total * exitScale : Infinity;
+  net.duration = P.animateOut ? net.exitEnd + (P.outHold || 0) : net.exitStart;
+  return net;
+};
+</script>
+<script>
+/* src/render.js */
+/* Draw the network at one moment. Pure: same (net, P, t) always gives the
+   same pixels, which is what lets frames be captured out of order. */
+window.CN = window.CN || {};
+
+(function () {
+  function roundRect(ctx, x, y, w, h, r) {
+    if (r <= 0.6 || w < 2 || h < 2) { ctx.rect(x, y, w, h); return; }
+    r = Math.min(r, w * 0.5, h * 0.5);
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  CN.colors = function (P) {
+    return {
+      bg: CN.hexToRgb(P.cBg), trace: CN.hexToRgb(P.cTrace), body: CN.hexToRgb(P.cBody),
+      edge: CN.hexToRgb(P.cEdge), pad: CN.hexToRgb(P.cPad),
+      accent: CN.hexToRgb(P.cAccent), glow: CN.hexToRgb(P.cGlow)
+    };
+  };
+
+  CN.fit = function (net, P, W, H) {
+    var b = net.bounds;
+    var s = Math.min(W * 0.92 / Math.max(1, b.w), H * 0.92 / Math.max(1, b.h)) * P.zoom;
+    return { scale: s, ox: W / 2 - b.cx * s, oy: H / 2 - b.cy * s };
+  };
+
+  /* Trim-path equivalent: stroke the first `prog` of a polyline. */
+  function strokePartial(ctx, pts, segs, len, ox, oy, scale, prog, from) {
+    from = from || 0;
+    if (from >= prog) return;
+    ctx.beginPath();
+    if (from > 0) {
+      var lo = len * from, hi = len * prog, started = false;
+      for (var k = 2; k < pts.length; k += 2) {
+        var at0 = segs[(k >> 1) - 1], at1 = segs[k >> 1];
+        if (at1 <= lo || at1 === at0) continue;
+        if (at0 >= hi) break;
+        var a = (Math.max(lo, at0) - at0) / (at1 - at0);
+        var b = (Math.min(hi, at1) - at0) / (at1 - at0);
+        if (!started) {
+          ctx.moveTo((pts[k - 2] + (pts[k] - pts[k - 2]) * a) * scale + ox,
+                     (pts[k - 1] + (pts[k + 1] - pts[k - 1]) * a) * scale + oy);
+          started = true;
+        }
+        ctx.lineTo((pts[k - 2] + (pts[k] - pts[k - 2]) * b) * scale + ox,
+                   (pts[k - 1] + (pts[k + 1] - pts[k - 1]) * b) * scale + oy);
+      }
+      ctx.stroke(); return;
+    }
+    ctx.moveTo(pts[0] * scale + ox, pts[1] * scale + oy);
+    if (prog >= 1) {
+      for (var i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i] * scale + ox, pts[i + 1] * scale + oy);
+    } else {
+      var target = len * prog;
+      for (var j = 2; j < pts.length; j += 2) {
+        var si = j >> 1, at = segs[si];
+        if (at <= target) { ctx.lineTo(pts[j] * scale + ox, pts[j + 1] * scale + oy); continue; }
+        var prev = segs[si - 1], span = at - prev, f = span > 0 ? (target - prev) / span : 0;
+        ctx.lineTo((pts[j - 2] + (pts[j] - pts[j - 2]) * f) * scale + ox,
+                   (pts[j - 1] + (pts[j + 1] - pts[j - 1]) * f) * scale + oy);
+        break;
+      }
+    }
+    ctx.stroke();
+  }
+
+  function primPath(ctx, p, ox, oy, scale) {
+    ctx.beginPath();
+    if (p.k === 'r' || p.k === 'o') {
+      roundRect(ctx, p.x * scale + ox, p.y * scale + oy, p.w * scale, p.h * scale, p.cr * scale);
+    } else {
+      ctx.arc(p.x * scale + ox, p.y * scale + oy, Math.max(0.35, p.r * scale), 0, 6.2831853);
+    }
+  }
+
+  function drawPrims(ctx, node, COL, P, t, ox, oy, scale, alpha, only) {
+    var minLW = 0.6, pr = node.prims;
+    for (var i = 0; i < pr.length; i++) {
+      var p = pr[i];
+      if (only === 'edge' && p.role !== 'edge') continue;
+      if (only === 'rest' && p.role === 'edge') continue;
+      var b = p.b;
+      if (p.flick && P.flicker > 0) {
+        b *= CN.hash3(node.id, i, Math.floor(t * 9)) < P.flicker ? 1.5 : 0.92;
+      }
+      var col = CN.shade(COL[p.role] || COL.pad, Math.min(1, b), alpha);
+      if (p.k === 'r' || p.k === 'c') {
+        ctx.fillStyle = col;
+        primPath(ctx, p, ox, oy, scale);
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = col;
+        var lw = p.lw * scale;
+        ctx.lineWidth = lw < minLW ? minLW : lw;
+        if (p.dash) ctx.setLineDash([p.dash * scale, p.dash * scale]);
+        primPath(ctx, p, ox, oy, scale);
+        ctx.stroke();
+        if (p.dash) ctx.setLineDash([]);
+      }
+    }
+  }
+
+  /* Block-noise dissolve, done with a clip so it works on a transparent
+     background too (painting the background colour over it would not). */
+  function dissolveClip(ctx, node, ox, oy, scale, prog) {
+    var bx = node.box, w = bx.x1 - bx.x0, h = bx.y1 - bx.y0;
+    var cs = Math.max(w, h) / 7;
+    var nx = Math.max(1, Math.ceil(w / cs)), ny = Math.max(1, Math.ceil(h / cs));
+    var path = new Path2D(), any = false;
+    for (var i = 0; i < nx; i++) {
+      for (var j = 0; j < ny; j++) {
+        if (CN.hash3(node.id, i, j) >= prog) continue;
+        any = true;
+        path.rect(Math.floor((bx.x0 + i * cs) * scale + ox), Math.floor((bx.y0 + j * cs) * scale + oy),
+                  Math.ceil(cs * scale) + 1, Math.ceil(cs * scale) + 1);
+      }
+    }
+    return any ? path : null;
+  }
+
+  CN.render = function (ctx, net, P, t, W, H) {
+    var COL = CN.colors(P);
+    var ease = CN.EASES[P.ease] || CN.EASES['power2.out'];
+    var f = CN.fit(net, P, W, H), scale = f.scale, ox = f.ox, oy = f.oy;
+    var maxDepth = Math.max(1, P.depth);
+
+    /* Always draw on transparent. The background is composited in at the very
+       end, AFTER the dither - otherwise a dark-but-nonzero background colour
+       is itself signal, and the bloom lifts it far enough to light up a
+       regular grid of dither cells across the whole empty frame. */
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    /* --- traces --- */
+    for (var i = 0; i < net.edges.length; i++) {
+      var e = net.edges[i];
+      if (e.t0 == null || t < e.t0) continue;
+      var pr = (t - e.t0) / e.dur;
+      if (pr > 1) pr = 1; else pr = ease(pr);
+      var erased = t >= e.tOut ? ease(Math.min(1, (t - e.tOut) / e.outDur)) : 0;
+      if (erased >= 1) continue;
+      var tint = P.depthTint > 0 ? P.depthTint * Math.min(1, e.depth / maxDepth) : 0;
+      var col = tint > 0 ? CN.mixRgb(COL.trace, COL.accent, tint) : COL.trace;
+      ctx.strokeStyle = CN.shade(col, 1);
+      var lw = P.lineWidth * e.w * scale;
+      ctx.lineWidth = lw < 0.6 ? 0.6 : lw;
+      strokePartial(ctx, e.pts, e.segs, e.len, ox, oy, scale, pr, erased);
+
+      /* a dead-end stub lands on a pad rather than just stopping */
+      if (e.stub && e.tip && pr >= 1) {
+        ctx.strokeStyle = CN.shade(COL.accent, 1);
+        ctx.lineWidth = Math.max(0.6, P.lineWidth * 0.7 * scale);
+        ctx.beginPath();
+        ctx.arc(e.tip.x * scale + ox, e.tip.y * scale + oy,
+                Math.max(0.6, e.tip.r * scale), 0, 6.2831853);
+        ctx.stroke();
+      }
+    }
+
+    /* --- chips --- */
+    for (var k = 0; k < net.nodes.length; k++) {
+      var n = net.nodes[k];
+      if (n.tIn == null || t < n.tIn) continue;
+      var p2 = n.dur > 0 ? (t - n.tIn) / n.dur : 1;
+      if (p2 > 1) p2 = 1;
+      if (t >= n.tOut) {
+        var leaving = Math.min(1, (t - n.tOut) / n.outDur);
+        if (leaving >= 1) continue;
+        p2 = 1 - leaving;
+      }
+
+      if (p2 >= 1) { drawPrims(ctx, n, COL, P, t, ox, oy, scale, 1); continue; }
+
+      if (P.chipMode === 'fade') {
+        drawPrims(ctx, n, COL, P, t, ox, oy, scale, p2);
+      } else if (P.chipMode === 'pop') {
+        var s2 = 0.45 + 0.55 * CN.EASES['power3.out'](p2);
+        var cx = n.x * scale + ox, cy = n.y * scale + oy;
+        ctx.save();
+        ctx.translate(cx, cy); ctx.scale(s2, s2); ctx.translate(-cx, -cy);
+        drawPrims(ctx, n, COL, P, t, ox, oy, scale, p2);
+        ctx.restore();
+      } else if (P.chipMode === 'draw') {
+        if (p2 < 0.5) drawPrims(ctx, n, COL, P, t, ox, oy, scale, p2 * 2, 'edge');
+        else {
+          drawPrims(ctx, n, COL, P, t, ox, oy, scale, 1, 'edge');
+          drawPrims(ctx, n, COL, P, t, ox, oy, scale, (p2 - 0.5) * 2, 'rest');
+        }
+      } else {
+        var clip = dissolveClip(ctx, n, ox, oy, scale, p2);
+        if (clip) {
+          ctx.save(); ctx.clip(clip);
+          drawPrims(ctx, n, COL, P, t, ox, oy, scale, 1);
+          ctx.restore();
+        }
+      }
+    }
+  };
+})();
+</script>
+<script>
+/* src/look.js */
+/* The look pass: bloom -> grain -> ordered dither -> downsample.
+
+   Order matters. Glow goes in BEFORE the threshold so the halo is itself made
+   of dots rather than a smooth smear laid over a dithered picture, and the
+   dither runs at supersampled size so the downsample averages the dots into
+   apparent tones. */
+window.CN = window.CN || {};
+
+(function () {
+  var M = [
+     0, 32,  8, 40,  2, 34, 10, 42,   48, 16, 56, 24, 50, 18, 58, 26,
+    12, 44,  4, 36, 14, 46,  6, 38,   60, 28, 52, 20, 62, 30, 54, 22,
+     3, 35, 11, 43,  1, 33,  9, 41,   51, 19, 59, 27, 49, 17, 57, 25,
+    15, 47,  7, 39, 13, 45,  5, 37,   63, 31, 55, 23, 61, 29, 53, 21
+  ];
+  var BAYER = new Float32Array(64);
+  for (var i = 0; i < 64; i++) BAYER[i] = (M[i] + 0.5) / 64;
+
+  var hi = null, hctx = null, b1 = null, b1c = null, noise = null;
+  var curW = 0, curH = 0, curS = 0;
+
+  function makeNoise(size, seed) {
+    var c = document.createElement('canvas');
+    c.width = c.height = size;
+    var g = c.getContext('2d');
+    var img = g.createImageData(size, size);
+    var rnd = CN.mulberry32(seed);
+    for (var i = 0; i < size * size; i++) {
+      var v = (rnd() * 255) | 0;
+      img.data[i * 4] = v; img.data[i * 4 + 1] = v; img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    return c;
+  }
+
+  CN.ensureBuffers = function (W, H, S) {
+    if (curW === W && curH === H && curS === S) return;
+    curW = W; curH = H; curS = S;
+    hi = document.createElement('canvas'); hi.width = W * S; hi.height = H * S;
+    hctx = hi.getContext('2d', { willReadFrequently: true });
+    b1 = document.createElement('canvas');
+    b1.width = Math.max(1, (W * S) >> 2); b1.height = Math.max(1, (H * S) >> 2);
+    b1c = b1.getContext('2d');
+    if (!noise) noise = makeNoise(256, 1234567);
+  };
+
+  CN.drawFrame = function (out, net, P, t, S) {
+    var W = out.width, H = out.height;
+    S = S || 1;
+    CN.ensureBuffers(W, H, S);
+    CN.render(hctx, net, P, t, W * S, H * S);
+    post(out, P, Math.round(t * (P.fps || 30)), S);
+  };
+
+  function post(out, P, frame, S) {
+    var W = hi.width, H = hi.height;
+    var bw = b1.width, bh = b1.height;
+
+    /* --- bloom, tinted to the glow colour --- */
+    if (P.bloom > 0) {
+      b1c.setTransform(1, 0, 0, 1, 0, 0);
+      b1c.globalCompositeOperation = 'source-over';
+      b1c.globalAlpha = 1;
+      b1c.clearRect(0, 0, bw, bh);
+      b1c.filter = 'blur(' + P.bloomRadius + 'px)';
+      b1c.drawImage(hi, 0, 0, bw, bh);
+      b1c.filter = 'none';
+      /* Tint by MULTIPLYING, not by replacing the colour. Replacing it (a
+         source-in fill) sets every blurred pixel to full brightness, so the
+         haze between traces clears the dither's black point and the whole
+         frame fills with grey dots. Multiply keeps the blur's falloff; the
+         destination-in pass puts back the alpha that multiply flattens. */
+      b1c.globalCompositeOperation = 'multiply';
+      b1c.fillStyle = P.cGlow;
+      b1c.fillRect(0, 0, bw, bh);
+      b1c.globalCompositeOperation = 'destination-in';
+      b1c.filter = 'blur(' + P.bloomRadius + 'px)';
+      b1c.drawImage(hi, 0, 0, bw, bh);
+      b1c.filter = 'none';
+      b1c.globalCompositeOperation = 'source-over';
+
+      hctx.globalCompositeOperation = 'lighter';
+      hctx.globalAlpha = Math.min(1, P.bloom);
+      hctx.drawImage(b1, 0, 0, W, H);
+      if (P.bloom > 1) { hctx.globalAlpha = P.bloom - 1; hctx.drawImage(b1, 0, 0, W, H); }
+      hctx.globalAlpha = 1;
+      hctx.globalCompositeOperation = 'source-over';
+    }
+
+    /* --- grain, before the threshold so it perturbs the dither itself --- */
+    if (P.grain > 0 && P.dither) {
+      hctx.globalCompositeOperation = 'lighter';
+      hctx.globalAlpha = P.grain;
+      var ox = (CN.hash2(frame, 1) * 256) | 0, oy = (CN.hash2(frame, 2) * 256) | 0;
+      hctx.fillStyle = hctx.createPattern(noise, 'repeat');
+      hctx.translate(-ox, -oy);
+      hctx.fillRect(ox, oy, W + 256, H + 256);
+      hctx.setTransform(1, 0, 0, 1, 0, 0);
+      hctx.globalAlpha = 1;
+      hctx.globalCompositeOperation = 'source-over';
+    }
+
+    /* --- ordered dither, per channel, alpha included --- */
+    if (P.dither) {
+      var DSH = (Math.round(Math.log(S) / Math.LN2)) + (P.ditherScale - 1);
+      if (DSH < 0) DSH = 0;
+      var black = P.black || 0;
+      /* The content layer is always transparent now, so alpha is always part
+         of the threshold - that is what gives the dither its hard edges. */
+      var alphaToo = true;
+      var img = hctx.getImageData(0, 0, W, H);
+      var d = img.data;
+      for (var y = 0; y < H; y++) {
+        var row = ((y >> DSH) & 7) << 3;
+        var idx = y * W * 4;
+        for (var x = 0; x < W; x++, idx += 4) {
+          var a = d[idx + 3];
+          if (a === 0) continue;
+          var th = BAYER[row + ((x >> DSH) & 7)];
+          var r = d[idx], g = d[idx + 1], b = d[idx + 2];
+          /* Threshold the pixel's INTENSITY and keep its hue, rather than
+             thresholding each channel. Per-channel would snap every colour to
+             one of eight primaries and throw the palette away; this way a
+             pixel is either its own colour at full strength, or nothing. */
+          var m = r > g ? (r > b ? r : b) : (g > b ? g : b);
+          if (m === 0 || (m / 255 - black) <= th) {
+            d[idx] = 0; d[idx + 1] = 0; d[idx + 2] = 0;
+            if (alphaToo) d[idx + 3] = 0;
+          } else {
+            var k = 255 / m;
+            d[idx] = r * k; d[idx + 1] = g * k; d[idx + 2] = b * k;
+            if (alphaToo) d[idx + 3] = (a / 255 - black) > th ? 255 : 0;
+          }
+        }
+      }
+      hctx.putImageData(img, 0, 0);
+    }
+
+    /* --- background, then downsample the dithered content over it --- */
+    var octx = out.getContext('2d');
+    octx.setTransform(1, 0, 0, 1, 0, 0);
+    octx.globalAlpha = 1;
+    octx.globalCompositeOperation = 'source-over';
+    octx.clearRect(0, 0, out.width, out.height);
+    if (!P.transparent) {
+      octx.fillStyle = P.cBg;
+      octx.fillRect(0, 0, out.width, out.height);
+    }
+    octx.imageSmoothingEnabled = true;
+    octx.imageSmoothingQuality = 'high';
+    octx.drawImage(hi, 0, 0, out.width, out.height);
+  }
+})();
+</script>
+<script>
+/* src/export-svg.js */
+/* SVG export: the finished network, fully drawn, in layer groups by
+   generation so it stays organised when it lands in Illustrator or AE. */
+window.CN = window.CN || {};
+
+CN.toSVG = function (net, P, W, H) {
+  var f = CN.fit(net, P, W, H), s = f.scale, ox = f.ox, oy = f.oy;
+  var COL = CN.colors(P);
+  var maxDepth = Math.max(1, P.depth);
+  var out = [];
+  var X = function (v) { return (v * s + ox).toFixed(2); };
+  var Y = function (v) { return (v * s + oy).toFixed(2); };
+  var hex = function (rgb, b) {
+    var f2 = function (c) { var n = Math.max(0, Math.min(255, Math.round(c * (b == null ? 1 : b)))); return (n < 16 ? '0' : '') + n.toString(16); };
+    return '#' + f2(rgb[0]) + f2(rgb[1]) + f2(rgb[2]);
+  };
+
+  out.push('<?xml version="1.0" encoding="UTF-8"?>');
+  out.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">');
+  out.push('<title>chip network seed ' + P.seed + '</title>');
+  if (!P.transparent) out.push('<rect width="' + W + '" height="' + H + '" fill="' + hex(COL.bg) + '"/>');
+
+  /* traces, grouped by generation */
+  var byDepth = {};
+  net.edges.forEach(function (e) { (byDepth[e.depth] = byDepth[e.depth] || []).push(e); });
+  Object.keys(byDepth).sort(function (a, b) { return a - b; }).forEach(function (d) {
+    var tint = P.depthTint > 0 ? P.depthTint * Math.min(1, d / maxDepth) : 0;
+    var col = tint > 0 ? CN.mixRgb(COL.trace, COL.accent, tint) : COL.trace;
+    out.push('<g id="traces-gen-' + d + '" fill="none" stroke="' + hex(col) +
+             '" stroke-linecap="round" stroke-linejoin="round">');
+    byDepth[d].forEach(function (e, i) {
+      var p = e.pts, dstr = 'M' + X(p[0]) + ',' + Y(p[1]);
+      for (var k = 2; k < p.length; k += 2) dstr += 'L' + X(p[k]) + ',' + Y(p[k + 1]);
+      out.push('<path id="t' + d + '-' + i + '" d="' + dstr +
+               '" stroke-width="' + (P.lineWidth * e.w * s).toFixed(2) + '"/>');
+    });
+    out.push('</g>');
+  });
+
+  /* chips, grouped by generation */
+  var nodesByDepth = {};
+  net.nodes.forEach(function (n) { (nodesByDepth[n.depth] = nodesByDepth[n.depth] || []).push(n); });
+  Object.keys(nodesByDepth).sort(function (a, b) { return a - b; }).forEach(function (d) {
+    out.push('<g id="chips-gen-' + d + '">');
+    nodesByDepth[d].forEach(function (n) {
+      out.push('<g id="chip-' + n.id + '">');
+      n.prims.forEach(function (p) {
+        var c = COL[p.role] || COL.pad;
+        var col = hex(c, Math.min(1, p.b));
+        if (p.k === 'r') {
+          out.push('<rect x="' + X(p.x) + '" y="' + Y(p.y) + '" width="' + (p.w * s).toFixed(2) +
+                   '" height="' + (p.h * s).toFixed(2) + (p.cr ? '" rx="' + (p.cr * s).toFixed(2) : '') +
+                   '" fill="' + col + '"/>');
+        } else if (p.k === 'o') {
+          out.push('<rect x="' + X(p.x) + '" y="' + Y(p.y) + '" width="' + (p.w * s).toFixed(2) +
+                   '" height="' + (p.h * s).toFixed(2) + (p.cr ? '" rx="' + (p.cr * s).toFixed(2) : '') +
+                   '" fill="none" stroke="' + col + '" stroke-width="' + Math.max(0.3, p.lw * s).toFixed(2) +
+                   (p.dash ? '" stroke-dasharray="' + (p.dash * s).toFixed(2) + ',' + (p.dash * s).toFixed(2) : '') + '"/>');
+        } else if (p.k === 'c') {
+          out.push('<circle cx="' + X(p.x) + '" cy="' + Y(p.y) + '" r="' + Math.max(0.3, p.r * s).toFixed(2) +
+                   '" fill="' + col + '"/>');
+        } else {
+          out.push('<circle cx="' + X(p.x) + '" cy="' + Y(p.y) + '" r="' + Math.max(0.3, p.r * s).toFixed(2) +
+                   '" fill="none" stroke="' + col + '" stroke-width="' + Math.max(0.3, p.lw * s).toFixed(2) + '"/>');
+        }
+      });
+      out.push('</g>');
+    });
+    out.push('</g>');
+  });
+
+  out.push('</svg>');
+  return out.join('\n');
+};
+</script>
+<script>
+/* src/export-ae.js */
+/* Each path owns its Trim Paths operator and clock. Layers are still grouped
+   by generation, but timing is not collapsed to a single generation-wide fade.
+   Vector export intentionally excludes raster bloom/dither and uses chip fades. */
+window.CN = window.CN || {};
+CN.toAEScript = function (net, P, W, H) {
+  var f = CN.fit(net, P, W, H), s = f.scale, COL = CN.colors(P);
+  var num = function (v) { return Math.round(v * 100000) / 100000; };
+  var X = function (v) { return num(v * s + f.ox - W / 2); };
+  var Y = function (v) { return num(v * s + f.oy - H / 2); };
+  var rgb = function (c, b) { return c.map(function (v) { return num(v / 255 * (b == null ? 1 : b)); }); };
+  var groups = [];
+  for (var d = 0; d <= P.depth; d++) {
+    var traces = [], chips = [];
+    net.edges.forEach(function (e) {
+      if (e.depth !== d) return;
+      var tint = P.depthTint * Math.min(1, d / Math.max(1, P.depth));
+      var verts = []; for (var k = 0; k < e.pts.length; k += 2) verts.push([X(e.pts[k]), Y(e.pts[k + 1])]);
+      traces.push({ v: verts, color: rgb(CN.mixRgb(COL.trace, COL.accent, tint)), w: num(Math.max(0.6, P.lineWidth * e.w * s)), t0: num(e.t0), dur: num(e.dur), tOut: P.animateOut ? num(e.tOut) : null, outDur: num(e.outDur) });
+      if (e.tip) chips.push({ name: 'Trace tip', t0: num(e.t0 + e.dur), dur: 0, tOut: P.animateOut ? num(e.tOut + e.outDur) : null, outDur: 0,
+        p: [{ k: 'g', x: X(e.tip.x), y: Y(e.tip.y), r: num(e.tip.r * s), lw: num(Math.max(0.6, P.lineWidth * 0.7 * s)), color: rgb(COL.accent) }] });
+    });
+    net.nodes.forEach(function (n) {
+      if (n.depth !== d) return;
+      chips.push({ name: 'Chip ' + n.id + (n.root ? ' · main' : ''), t0: num(n.tIn), dur: num(n.dur), tOut: P.animateOut ? num(n.tOut) : null, outDur: num(n.outDur),
+        p: n.prims.map(function (p) { return { k: p.k, x: X(p.x), y: Y(p.y), w: num((p.w || 0) * s), h: num((p.h || 0) * s),
+          r: num((p.r || 0) * s), cr: num((p.cr || 0) * s), lw: num(Math.max(0.6, (p.lw || 0) * s)), dash: num((p.dash || 0) * s), color: rgb(COL[p.role] || COL.pad, Math.min(1, p.b)) }; }) });
+    });
+    if (traces.length || chips.length) groups.push({ depth: d, traces: traces, chips: chips });
+  }
+  var data = { W: W, H: H, fps: P.fps, duration: Math.ceil(net.duration * P.fps) / P.fps, seed: P.seed,
+    bg: rgb(COL.bg), transparent: P.transparent, ease: P.ease, groups: groups };
+  return '// Chip Network Generator. File > Scripts > Run Script File…\n' +
+    '// Editable vectors and exact trace timing. Chips fade; raster effects stay in the video.\n' +
+    '(function(){\nvar D=' + JSON.stringify(data) + ';\n' + aeBuilder.toString() + '\naeBuilder(D);\n})();\n';
+
+  function aeBuilder(D) {
+    app.beginUndoGroup('Build chip network');
+    try {
+      if (!app.project) app.newProject();
+      var comp = app.project.items.addComp('Chip Network ' + D.seed, D.W, D.H, 1, D.duration, D.fps);
+      comp.comment = 'Chip Network Generator v0.4.0; CNG primitive order v2';
+      comp.bgColor = D.bg;
+      if (!D.transparent) comp.layers.addSolid(D.bg, 'Background', D.W, D.H, 1, D.duration);
+      function layer(name) {
+        var l = comp.layers.addShape(); l.name = name;
+        l.property('ADBE Transform Group').property('ADBE Position').setValue([D.W / 2, D.H / 2]);
+        return l.property('ADBE Root Vectors Group');
+      }
+      function group(parent, name) { var g = parent.addProperty('ADBE Vector Group'); g.name = name; return g; }
+      function style(c, p, fill) {
+        var st = c.addProperty(fill ? 'ADBE Vector Graphic - Fill' : 'ADBE Vector Graphic - Stroke');
+        st.property(fill ? 'ADBE Vector Fill Color' : 'ADBE Vector Stroke Color').setValue(p.color);
+        if (!fill) {
+          st.property('ADBE Vector Stroke Width').setValue(p.lw || p.w);
+          st.property('ADBE Vector Stroke Line Cap').setValue(2);
+          st.property('ADBE Vector Stroke Line Join').setValue(2);
+          if (p.dash) {
+            var dash = st.property('ADBE Vector Stroke Dashes');
+            dash.addProperty('ADBE Vector Stroke Dash 1').setValue(p.dash);
+            dash.addProperty('ADBE Vector Stroke Gap 1').setValue(p.dash);
+          }
+        }
+      }
+      function primitive(parent, p) {
+        var g = group(parent, 'Shape'), c = g.property('ADBE Vectors Group'), sh;
+        if (p.k === 'r' || p.k === 'o') {
+          sh = c.addProperty('ADBE Vector Shape - Rect');
+          sh.property('ADBE Vector Rect Position').setValue([p.x + p.w / 2, p.y + p.h / 2]);
+          sh.property('ADBE Vector Rect Size').setValue([p.w, p.h]);
+          sh.property('ADBE Vector Rect Roundness').setValue(p.cr);
+        } else {
+          sh = c.addProperty('ADBE Vector Shape - Ellipse');
+          sh.property('ADBE Vector Ellipse Position').setValue([p.x, p.y]);
+          sh.property('ADBE Vector Ellipse Size').setValue([p.r * 2, p.r * 2]);
+        }
+        style(c, p, p.k === 'r' || p.k === 'c');
+      }
+      function easeExpression() {
+        var curve = 'p';
+        if (D.ease === 'power2.out') curve = '1-Math.pow(1-p,2)';
+        if (D.ease === 'power3.out') curve = '1-Math.pow(1-p,3)';
+        if (D.ease === 'power4.out') curve = '1-Math.pow(1-p,4)';
+        if (D.ease === 'expo.out') curve = '(p>=1?1:1-Math.pow(2,-10*p))';
+        if (D.ease === 'power2.inOut') curve = '(p<0.5?2*p*p:1-Math.pow(-2*p+2,2)/2)';
+        return 'var p=clamp((time-key(1).time)/(key(2).time-key(1).time),0,1);100*(' + curve + ');';
+      }
+      for (var d = 0; d < D.groups.length; d++) {
+        var gen = D.groups[d], root, i, p, g, c;
+        if (gen.traces.length) {
+          root = layer('Traces · generation ' + gen.depth);
+          for (i = 0; i < gen.traces.length; i++) {
+            p = gen.traces[i]; g = group(root, 'Trace ' + i + ' · ' + p.t0.toFixed(2) + 's'); c = g.property('ADBE Vectors Group');
+            var sp = c.addProperty('ADBE Vector Shape - Group'), shape = new Shape(), tangents = [];
+            for (var k = 0; k < p.v.length; k++) tangents.push([0, 0]);
+            shape.vertices = p.v; shape.inTangents = tangents; shape.outTangents = tangents; shape.closed = false;
+            sp.property('ADBE Vector Shape').setValue(shape); style(c, p, false);
+            var operator = c.addProperty('ADBE Vector Filter - Trim');
+            var trim = operator.property('ADBE Vector Trim End');
+            trim.setValueAtTime(p.t0, 0); trim.setValueAtTime(p.t0 + p.dur, 100); trim.expression = easeExpression();
+            if (p.tOut != null) {
+              var start = operator.property('ADBE Vector Trim Start');
+              start.setValueAtTime(p.tOut, 0); start.setValueAtTime(p.tOut + p.outDur, 100); start.expression = easeExpression();
+            }
+          }
+        }
+        if (gen.chips.length) {
+          root = layer('Chips · generation ' + gen.depth);
+          for (i = 0; i < gen.chips.length; i++) {
+            p = gen.chips[i]; g = group(root, p.name); c = g.property('ADBE Vectors Group');
+            /* Canvas paints later primitives on top. AE appends new vector
+               groups UNDER earlier groups, so reverse creation order or the
+               solid package body hides all of its internal pads and markings. */
+            for (var j = p.p.length - 1; j >= 0; j--) primitive(c, p.p[j]);
+            var opacity = g.property('ADBE Vector Transform Group').property('ADBE Vector Group Opacity');
+            if (p.dur > 0) {
+              opacity.setValueAtTime(p.t0, 0); opacity.setValueAtTime(p.t0 + p.dur, 100);
+              if (p.tOut != null) { opacity.setValueAtTime(p.tOut, 100); opacity.setValueAtTime(p.tOut + p.outDur, 0); }
+            } else opacity.expression = 'time < ' + p.t0 + (p.tOut != null ? ' || time >= ' + p.tOut : '') + ' ? 0 : 100;';
+          }
+        }
+      }
+      comp.openInViewer();
+    } catch (e) { alert('Chip Network: ' + e.toString() + '\nLine: ' + e.line); }
+    finally { app.endUndoGroup(); }
+  }
+};
+</script>
+<script>
+(function () {
+  'use strict';
+  var P = CN.defaults(), net = null, t = 0, playing = false, dirty = true;
+  var stage = document.getElementById('stage');
+  var scrub = document.getElementById('scrub');
+  var clock = document.getElementById('clock');
+  var statEl = document.getElementById('stat');
+  var statusEl = document.getElementById('status');
+  var controls = {};
+
+  /* Every slider moves on a step grid. Randomise and shared links stay on it
+     too, so the number a slider shows is always exactly the number the engine
+     holds - and a shared URL carries 491.34 rather than 491.3353073148758. */
+  var STEP = {};
+  CN.SCHEMA.forEach(function (g) { g.items.forEach(function (it) { if (it.step) STEP[it.key] = it.step; }); });
+  function snap(key, v) {
+    var st = STEP[key];
+    if (!st || typeof v !== 'number') return v;
+    return Number((Math.round(v / st) * st).toFixed(6));
+  }
+
+  var STRUCT = {}, TEMP = {};
+  (CN.STRUCTURAL || []).forEach(function (k) { STRUCT[k] = 1; });
+  (CN.TEMPORAL || []).forEach(function (k) { TEMP[k] = 1; });
+
+  /* Starting points, so the page opens on something worth looking at and
+     nobody has to learn nine sliders before seeing a second board. */
+  var LAYOUTS = {
+    'Single hub': { seed: 7, roots: 1, depth: 4, branchRoot: 10, branch: 2.6, bundle: 5, spread: 58, palette: 'Mono' },
+    'Twin cores': { seed: 214, roots: 2, rootSpread: 420, depth: 4, branchRoot: 8, branch: 2.4, bundle: 4, spread: 62, palette: 'Cyan' },
+    'Dense fan': { seed: 91, roots: 1, depth: 3, branchRoot: 20, branch: 3.2, bundle: 8, busPitch: 5, spread: 40, palette: 'Amber CRT' },
+    'Sparse web': { seed: 1337, roots: 1, depth: 5, branchRoot: 7, branch: 3.4, bundle: 1, stubs: 4, crossLinks: 0.45, palette: 'Terminal' },
+    'Deep tree': { seed: 52, roots: 3, rootSpread: 300, depth: 6, branchRoot: 6, branch: 2, sizeFalloff: 0.74, bundle: 3, palette: 'Ultraviolet' }
+  };
+
+  function say(msg) {
+    statusEl.textContent = msg;
+    clearTimeout(say._t);
+    say._t = setTimeout(function () { statusEl.textContent = ''; }, 4000);
+  }
+
+  /* The resting frame is the END OF GROWTH, not the end of the timeline:
+     with the exit animation on, the timeline ends on an erased board. */
+  function finishedAt() { return net.build != null ? net.build : net.duration; }
+  function rebuild() { net = CN.timeNetwork(CN.buildNetwork(P), P); afterChange(); }
+  function retime() { if (!net) return rebuild(); CN.timeNetwork(net, P); afterChange(); }
+  function afterChange() {
+    if (t > net.duration) t = net.duration;
+    statEl.textContent = net.nodes.length + ' chips · ' + net.edges.length + ' traces · '
+      + net.duration.toFixed(2) + 's · ' + Math.ceil(net.duration * P.fps) + ' frames';
+    syncClock();
+    dirty = true;
+  }
+  function syncClock() {
+    scrub.value = String(Math.round((t / Math.max(0.001, net.duration)) * 1000));
+    clock.textContent = t.toFixed(2) + ' / ' + net.duration.toFixed(2) + 's';
+  }
+  function setParam(k, v) {
+    P[k] = v;
+    if (STRUCT[k]) rebuild(); else if (TEMP[k]) retime(); else dirty = true;
+  }
+  function applyAll(obj) {
+    Object.keys(obj).forEach(function (k) {
+      if (k === 'palette') {
+        var pal = CN.PALETTES[obj[k]];
+        if (pal) { P.palette = obj[k]; Object.keys(pal).forEach(function (c) { P[c] = pal[c]; }); }
+      } else if (k in P) P[k] = obj[k];
+    });
+    refreshAll(); rebuild(); t = finishedAt(); syncClock();
+  }
+
+  /* ---- panel, generated from the engine's own schema ---- */
+  function mkRow(item) {
+    var row = document.createElement('div');
+
+    if (item.type === 'bool') {
+      row.className = 'chk';
+      var cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.checked = !!P[item.key]; cb.id = 'c_' + item.key;
+      cb.onchange = function () { setParam(item.key, cb.checked); };
+      var bl = document.createElement('label');
+      bl.textContent = item.label; bl.htmlFor = cb.id;
+      row.appendChild(cb); row.appendChild(bl);
+      controls[item.key] = function () { cb.checked = !!P[item.key]; };
+      return row;
+    }
+
+    if (item.type === 'color') {
+      row.className = 'row swatch';
+      var cl = document.createElement('label');
+      cl.textContent = item.label; cl.htmlFor = 'c_' + item.key;
+      var ci = document.createElement('input');
+      ci.type = 'color'; ci.value = P[item.key]; ci.id = 'c_' + item.key;
+      ci.oninput = function () { setParam(item.key, ci.value); };
+      row.appendChild(cl); row.appendChild(ci);
+      controls[item.key] = function () { ci.value = P[item.key]; };
+      return row;
+    }
+
+    row.className = 'row';
+    var top = document.createElement('div');
+    top.className = 'top';
+    var lab = document.createElement('label');
+    lab.textContent = item.label; lab.htmlFor = 'c_' + item.key;
+    top.appendChild(lab);
+
+    if (item.type === 'enum' || item.type === 'palette') {
+      row.appendChild(top);
+      var sel = document.createElement('select');
+      sel.id = 'c_' + item.key;
+      var opts = item.type === 'palette' ? Object.keys(CN.PALETTES) : item.options;
+      opts.forEach(function (o) {
+        var op = document.createElement('option');
+        op.value = o; op.textContent = o; sel.appendChild(op);
+      });
+      sel.value = P[item.key];
+      sel.onchange = function () {
+        if (item.type === 'palette') {
+          var pal = CN.PALETTES[sel.value];
+          P.palette = sel.value;
+          Object.keys(pal).forEach(function (c) { P[c] = pal[c]; });
+          refreshAll(); dirty = true;
+        } else setParam(item.key, sel.value);
+      };
+      row.appendChild(sel);
+      controls[item.key] = function () { sel.value = P[item.key]; };
+      return row;
+    }
+
+    var val = document.createElement('span');
+    val.className = 'val';
+    top.appendChild(val);
+    row.appendChild(top);
+    var r = document.createElement('input');
+    r.type = 'range'; r.id = 'c_' + item.key;
+    r.min = item.min; r.max = item.max; r.step = item.step; r.value = P[item.key];
+    var decs = String(item.step).indexOf('.') >= 0 ? String(item.step).split('.')[1].length : 0;
+    function show() {
+      var v = P[item.key];
+      val.textContent = (item.type === 'int' ? v : Number(v).toFixed(decs)) + (item.unit ? ' ' + item.unit : '');
+    }
+    r.oninput = function () {
+      setParam(item.key, item.type === 'int' ? parseInt(r.value, 10) : parseFloat(r.value));
+      show();
+    };
+    show();
+    row.appendChild(r);
+    controls[item.key] = function () { r.value = P[item.key]; show(); };
+    return row;
+  }
+
+  function buildPanel() {
+    var host = document.getElementById('groups');
+    CN.SCHEMA.forEach(function (g, gi) {
+      var d = document.createElement('details');
+      d.className = 'grp';
+      if (gi === 1 || gi === 2) d.open = true;
+      var s = document.createElement('summary');
+      s.textContent = g.group;
+      var body = document.createElement('div');
+      body.className = 'body';
+      g.items.forEach(function (it) { body.appendChild(mkRow(it)); });
+      d.appendChild(s); d.appendChild(body);
+      host.appendChild(d);
+    });
+  }
+  function refreshAll() { Object.keys(controls).forEach(function (k) { controls[k](); }); }
+
+  /* ---- presets, stored per viewer ---- */
+  var LS = 'cng.presets.v1';
+  function loadPresets() {
+    try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; }
+  }
+  function storePresets(o) {
+    try { localStorage.setItem(LS, JSON.stringify(o)); return true; } catch (e) { return false; }
+  }
+  function refreshPresetList() {
+    var sel = document.getElementById('presetSel');
+    sel.innerHTML = '<option value="">saved presets…</option>';
+    Object.keys(loadPresets()).forEach(function (n) {
+      var o = document.createElement('option');
+      o.value = n; o.textContent = n; sel.appendChild(o);
+    });
+  }
+
+  /* ---- drawing ---- */
+  var last = performance.now();
+  function loop(now) {
+    var dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (playing && net) {
+      t += dt;
+      if (t >= net.duration) { t = net.duration; playing = false; document.getElementById('play').textContent = 'Play'; }
+      syncClock(); dirty = true;
+    }
+    if (dirty && net) { dirty = false; CN.drawFrame(stage, net, P, t, 1); }
+    requestAnimationFrame(loop);
+  }
+
+  document.getElementById('play').onclick = function () {
+    if (!playing && t >= net.duration) t = 0;
+    playing = !playing;
+    this.textContent = playing ? 'Pause' : 'Play';
+    dirty = true;
+  };
+  document.getElementById('finish').onclick = function () {
+    playing = false;
+    document.getElementById('play').textContent = 'Play';
+    t = finishedAt();
+    syncClock(); dirty = true;
+  };
+  scrub.oninput = function () {
+    playing = false;
+    document.getElementById('play').textContent = 'Play';
+    t = (scrub.value / 1000) * net.duration;
+    clock.textContent = t.toFixed(2) + ' / ' + net.duration.toFixed(2) + 's';
+    dirty = true;
+  };
+
+  document.getElementById('reroll').onclick = function () {
+    P.seed = 1 + Math.floor(Math.random() * 99998);
+    controls.seed(); rebuild(); t = finishedAt(); syncClock();
+  };
+  document.getElementById('randomise').onclick = function () {
+    CN.SCHEMA.forEach(function (g) {
+      if (g.group === 'Colour' || g.group === 'Output') return;
+      g.items.forEach(function (it) {
+        if (it.key === 'fps' || it.key === 'zoom') return;
+        if (it.type === 'int') P[it.key] = Math.round(it.min + Math.random() * (it.max - it.min));
+        else if (it.type === 'float') P[it.key] = snap(it.key, it.min + Math.random() * (it.max - it.min));
+        else if (it.type === 'enum') P[it.key] = it.options[Math.floor(Math.random() * it.options.length)];
+      });
+    });
+    P.depth = 3 + Math.floor(Math.random() * 3);
+    P.fps = 30;
+    refreshAll(); rebuild(); t = finishedAt(); syncClock();
+    say('Randomised the structure. Colours kept.');
+  };
+
+  var layoutSel = document.getElementById('layouts');
+  layoutSel.innerHTML = '<option value="">choose a layout…</option>';
+  Object.keys(LAYOUTS).forEach(function (n) {
+    var o = document.createElement('option');
+    o.value = n; o.textContent = n; layoutSel.appendChild(o);
+  });
+  layoutSel.onchange = function () {
+    if (!this.value) return;
+    applyAll(LAYOUTS[this.value]);
+    say('Loaded "' + this.value + '".');
+  };
+
+  function doSave() {
+    var input = document.getElementById('presetName');
+    var name = (input.value || '').trim();
+    if (!name) { say('Give the preset a name first.'); input.focus(); return; }
+    var all = loadPresets(), existed = !!all[name];
+    all[name] = JSON.parse(JSON.stringify(P));
+    if (!storePresets(all)) { say('This browser will not let the page store presets.'); return; }
+    refreshPresetList();
+    document.getElementById('presetSel').value = name;
+    input.value = '';
+    say((existed ? 'Updated' : 'Saved') + ' "' + name + '" in this browser.');
+  }
+  document.getElementById('savePreset').onclick = doSave;
+  document.getElementById('presetName').onkeydown = function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); doSave(); }
+  };
+  document.getElementById('delPreset').onclick = function () {
+    var sel = document.getElementById('presetSel');
+    if (!sel.value) { say('Pick a preset to delete.'); return; }
+    var all = loadPresets(), n = sel.value;
+    delete all[n]; storePresets(all); refreshPresetList();
+    say('Deleted "' + n + '".');
+  };
+  document.getElementById('presetSel').onchange = function () {
+    if (!this.value) return;
+    var p = loadPresets()[this.value];
+    if (p) { applyAll(p); say('Loaded "' + this.value + '".'); }
+  };
+
+  /* ---- exports. Served normally, the page can hand over real files. Inside a
+     sandboxed viewer (an iframe with no allow-downloads) it cannot, so the same
+     build falls back to the clipboard there rather than shipping two versions. ---- */
+  var copyBox = document.getElementById('copyBox');
+  var shotWrap = document.getElementById('shotWrap');
+  var framed = (function () { try { return window.self !== window.top; } catch (e) { return true; } })();
+  var canSave = !framed && 'download' in document.createElement('a');
+
+  function stamp(ext) { return 'chip-network-' + P.seed + '.' + ext; }
+
+  function saveBlob(blob, name) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 20000);
+  }
+
+  function showCopyBox(text, label) {
+    copyBox.hidden = false;
+    copyBox.value = text;
+    copyBox.focus();
+    copyBox.select();
+    say(label + ' ready below — press Ctrl/Cmd+C.');
+  }
+
+  function copyText(text, label) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        copyBox.hidden = true;
+        say(label + ' copied (' + Math.round(text.length / 1024) + ' KB).');
+      }, function () { showCopyBox(text, label); });
+    } else showCopyBox(text, label);
+  }
+
+  function offerText(text, label, name, mime) {
+    if (canSave) {
+      saveBlob(new Blob([text], { type: mime || 'text/plain' }), name);
+      copyBox.hidden = true;
+      say(label + ' saved as ' + name + ' (' + Math.round(text.length / 1024) + ' KB).');
+    } else copyText(text, label);
+  }
+
+  document.getElementById('expSvg').onclick = function () {
+    var s = CN.outputSize(P);
+    offerText(CN.toSVG(net, P, s.width, s.height), 'SVG', stamp('svg'), 'image/svg+xml');
+  };
+  document.getElementById('expJsx').onclick = function () {
+    var s = CN.outputSize(P);
+    offerText(CN.toAEScript(net, P, s.width, s.height), 'After Effects script', stamp('jsx'), 'text/javascript');
+  };
+  document.getElementById('expJson').onclick = function () {
+    offerText(JSON.stringify({ version: 2, params: P }, null, 2), 'Settings', stamp('json'), 'application/json');
+  };
+
+  function showShot(c, s) {
+    var img = document.getElementById('shot');
+    img.src = c.toDataURL('image/png');
+    shotWrap.hidden = false;
+    copyBox.hidden = true;
+    say(s.width + '×' + s.height + ' frame below — right-click or long-press to save it.');
+  }
+
+  document.getElementById('expPng').onclick = function () {
+    var s = CN.outputSize(P);
+    var c = document.createElement('canvas');
+    c.width = s.width; c.height = s.height;
+    CN.drawFrame(c, net, P, t, s.supersample);
+    if (canSave && c.toBlob) {
+      c.toBlob(function (b) {
+        if (!b) { showShot(c, s); return; }
+        saveBlob(b, stamp('png'));
+        shotWrap.hidden = true;
+        say(s.width + '×' + s.height + ' PNG saved as ' + stamp('png') + '.');
+      }, 'image/png');
+    } else showShot(c, s);
+  };
+
+  /* ---- a link that carries the network. Only the settings that differ from
+     the defaults travel, so the URL stays short enough to paste. ---- */
+  function diffFromDefaults() {
+    var d = CN.defaults(), out = {};
+    Object.keys(P).forEach(function (k) {
+      var v = snap(k, P[k]);
+      if (v !== d[k]) out[k] = v;
+    });
+    return out;
+  }
+
+  function encodeState(o) {
+    return btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function decodeState(str) {
+    var b = str.replace(/-/g, '+').replace(/_/g, '/');
+    while (b.length % 4) b += '=';
+    return JSON.parse(atob(b));
+  }
+
+  document.getElementById('expLink').onclick = function () {
+    var hash = '#n=' + encodeState(diffFromDefaults());
+    try { history.replaceState(null, '', hash); } catch (e) { location.hash = hash; }
+    var url = location.href.split('#')[0] + hash;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function () {
+        copyBox.hidden = true;
+        say('Link copied. Opening it rebuilds this exact network.');
+      }, function () { showCopyBox(url, 'Link'); });
+    } else showCopyBox(url, 'Link');
+  };
+
+  (function labelExports() {
+    var L = canSave
+      ? { expPng: 'Download PNG', expSvg: 'Download SVG', expJsx: 'Download AE script', expJson: 'Download settings' }
+      : { expPng: 'Make a PNG', expSvg: 'Copy SVG', expJsx: 'Copy AE script', expJson: 'Copy settings' };
+    Object.keys(L).forEach(function (id) { document.getElementById(id).textContent = L[id]; });
+    document.getElementById('exportNote').textContent = canSave
+      ? 'SVG opens as layered artwork in Illustrator or After Effects. The .jsx builds an AE comp with Trim Paths already keyframed. The link rebuilds this exact network for whoever you send it to.'
+      : 'Downloads are blocked inside this viewer, so those buttons copy the file to your clipboard instead, and the PNG arrives as an image to save by right-click or long-press.';
+  })();
+
+  /* ---- go. Open on the finished board: the first frame is what a shared
+     link shows, and an empty canvas shows nothing. ---- */
+  buildPanel();
+  refreshPresetList();
+  rebuild();
+  t = finishedAt();
+  syncClock();
+
+  if (location.hash.indexOf('#n=') === 0) {
+    try {
+      applyAll(CN.normalize(decodeState(location.hash.slice(3))));
+      say('Opened the network from the link.');
+    } catch (e) { say('That link could not be read — showing a default network.'); }
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

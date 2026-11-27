@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chip Network Generator</title>
+    <style>
+      :root {
+        --panel: #16181c;
+        --panel2: #1e2127;
+        --line: #2c313a;
+        --ink: #d7dce5;
+        --dim: #828b9b;
+        --hot: #6ea8ff;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { height: 100%; }
+      body {
+        display: flex; height: 100vh; overflow: hidden; background: #0c0d10; color: var(--ink);
+        font: 12px/1.45 ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+      }
+
+      #stageWrap {
+        flex: 1; display: flex; flex-direction: column; min-width: 0;
+        padding: 16px; gap: 12px;
+      }
+      #stageBox {
+        flex: 1; display: flex; align-items: center; justify-content: center;
+        min-height: 0;
+        background:
+          repeating-conic-gradient(#191b1f 0% 25%, #141619 0% 50%) 50% / 18px 18px;
+        border: 1px solid var(--line); border-radius: 6px; overflow: hidden;
+      }
+      #stage { width: 100%; height: 100%; object-fit: contain; display: block; }
+      #canvasHeader { display: flex; justify-content: space-between; gap: 16px; align-items: center; }
+      #canvasHeader h1 { font-size: 18px; font-weight: 600; }
+      #canvasHeader p { color: var(--dim); margin-top: 3px; }
+      #stats { margin: 0; text-align: right; }
+      #exportBar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      #exportBar label { color: var(--dim); }
+      #exportStatus { color: var(--dim); display: flex; gap: 10px; align-items: center; min-height: 20px; flex-wrap: wrap; }
+      #renderProgress { width: 110px; accent-color: var(--hot); }
+      #renderResult { color: #a4c8ff; }
+      #helpText { color: var(--dim); max-width: 85ch; font-size: 11px; }
+      #presetName { min-width: 0; width: 100%; }
+      button:disabled { opacity: .55; cursor: wait; }
+      button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--hot); outline-offset: 3px; }
+      #status { min-height: 18px; }
+      .grp > summary, #panel h1 { text-transform: none; letter-spacing: 0; font-size: 12px; }
+      .presetTools { display: flex; gap: 6px; margin-bottom: 12px; }
+      .presetTools button { flex: 1; }
+      .presetPicker { width: 100%; margin: 4px 0 12px; }
+      @media(max-width: 850px) {
+        body { height: auto; min-height: 100dvh; overflow: auto; flex-direction: column; }
+        #stageWrap { flex: none; padding: 12px; }
+        #stageBox { flex: none; aspect-ratio: 16/9; }
+        #panel { width: 100%; overflow: visible; border-left: 0; border-top: 1px solid var(--line); }
+        #canvasHeader { align-items: flex-start; flex-direction: column; gap: 4px; }
+        #stats { text-align: left; }
+        #transport { gap: 6px; flex-wrap: wrap; }
+        #transport button { min-width: 54px; }
+        #scrub { min-width: 90px; }
+        #time { min-width: 105px; }
+      }
+
+      #transport { display: flex; align-items: center; gap: 10px; }
+      #transport button { min-width: 74px; }
+      #scrub { flex: 1; }
+      #time { font-variant-numeric: tabular-nums; color: var(--dim); min-width: 118px; text-align: right; }
+      #phase { color: #9fc0f0; min-width: 34px; }
+
+      #panel {
+        width: 330px; flex: none; overflow-y: auto; background: var(--panel);
+        border-left: 1px solid var(--line); padding: 14px;
+      }
+      #panel h1 { font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); margin-bottom: 12px; }
+
+      .grp { border: 1px solid var(--line); border-radius: 5px; margin-bottom: 10px; background: var(--panel2); }
+      .grp > summary {
+        cursor: pointer; padding: 8px 10px; font-weight: 600; letter-spacing: .03em;
+        text-transform: uppercase; font-size: 11px; color: var(--dim); list-style: none;
+      }
+      .grp > summary::-webkit-details-marker { display: none; }
+      .grp > summary::before { content: "▸ "; }
+      .grp[open] > summary::before { content: "▾ "; }
+      .grp > div { padding: 4px 10px 10px; }
+
+      .row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; margin-bottom: 7px; }
+      .row label { color: var(--ink); grid-column: 1; }
+      .row .val { color: var(--dim); font-variant-numeric: tabular-nums; grid-column: 2; font-size: 11px; }
+      .row input[type=range] { grid-column: 1 / -1; width: 100%; }
+      .row select, .row input[type=color], .row input[type=number] { grid-column: 1 / -1; width: 100%; }
+      .row.inline { grid-template-columns: 1fr 64px; }
+      .row.inline input[type=color] { grid-column: 2; height: 24px; padding: 0; }
+      .row.inline label { grid-column: 1; }
+
+      button, select, input[type=number], input[type=text] {
+        background: #272c34; color: var(--ink); border: 1px solid var(--line);
+        border-radius: 4px; padding: 5px 9px; font: inherit; cursor: pointer;
+      }
+      button:hover { background: #313844; }
+      button.primary { background: #2b4d8a; border-color: #3a67b5; }
+      button.primary:hover { background: #33599d; }
+      input[type=range] { cursor: pointer; accent-color: var(--hot); }
+      .btnRow { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+      .btnRow button { flex: 1; min-width: 92px; }
+      .note { color: var(--dim); font-size: 11px; margin: 6px 0 10px; }
+      #stats { color: var(--dim); font-size: 11px; margin-bottom: 10px; font-variant-numeric: tabular-nums; }
+      .chk { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; }
+      .chk input { accent-color: var(--hot); }
+      #panel h1, .grp > summary { text-transform: none; letter-spacing: 0; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <div id="stageWrap">
+      <div id="canvasHeader"><div><h1>Chip Network Generator</h1><p>Grow a network. Draw it on. Make another.</p></div><div id="stats"></div></div>
+      <div id="stageBox"><canvas id="stage" width="1280" height="720" aria-label="Animated chip network preview"></canvas></div>
+      <div id="transport">
+        <button id="play">Play</button>
+        <button id="restart" title="Replay from the beginning">Replay</button>
+        <button id="finish">Show all</button>
+        <button id="exitPreview">Preview exit</button>
+        <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Animation position" />
+        <span id="phase">Hold</span>
+        <span id="time">0.00 / 0.00 s</span>
+      </div>
+      <div id="exportBar">
+        <label for="renderFormat">Export</label>
+        <select id="renderFormat"><option value="mp4">MP4 video</option><option value="mov">ProRes 4444 (.mov)</option><option value="png-sequence">PNG sequence (.zip)</option></select>
+        <label for="renderSize">Resolution</label>
+        <select id="renderSize"><option value="1080p">1080p · 1920 × 1080</option><option value="4K UHD">4K · 3840 × 2160</option></select>
+        <button id="renderVideo" class="primary">Render video</button>
+        <button id="expPng">PNG frame</button><button id="expSvg">SVG</button><button id="expJsx">After Effects .jsx</button>
+      </div>
+      <div id="exportStatus" role="status" aria-live="polite"><progress id="renderProgress" max="100" value="0" hidden></progress><span id="renderMessage">1920 × 1080 · Export uses the current settings.</span><a id="renderResult" hidden>Download</a></div>
+      <p id="helpText">Traces grow from main chips into the next generation. Use “Show all” to design, “Replay” for the full sequence, or “Preview exit” to erase from the centre outward. Resolution applies to every export. For alpha, enable Transparent background and export MOV or PNG. SVG and AE export editable vectors; bloom and dither stay in the video.</p>
+    </div>
+
+    <div id="panel">
+      <h1>Variation</h1>
+      <label for="starterSel">Starting layout</label>
+      <select id="starterSel" class="presetPicker"><option value="">Choose a layout…</option></select>
+      <div class="btnRow">
+        <button id="reroll" class="primary">Re-roll seed</button>
+        <button id="randomize">Randomise</button>
+      </div>
+      <div class="btnRow">
+        <select id="presetSel" aria-label="Saved presets"><option value="">Saved presets</option></select>
+        <button id="delPreset">Delete</button>
+      </div>
+      <div class="btnRow">
+        <input type="text" id="presetName" placeholder="Name this preset" aria-label="New preset name" />
+        <button id="savePreset">Save</button>
+      </div>
+      <div class="presetTools"><button id="exportPreset">Save JSON</button><button id="importPreset">Load JSON</button><input type="file" accept=".json,application/json" id="presetFile" hidden /></div>
+      <div id="status" class="note" role="status" aria-live="polite"></div>
+      <div class="chk"><input type="checkbox" id="hq" /><label for="hq">High quality preview (2x, slower)</label></div>
+      <div id="groups"></div>
+      <div class="btnRow">
+        <button id="sendRender">Save for command-line render</button>
+      </div>
+      <div class="note">
+        Optional: save the preset for <code>npm run render</code>. Use Render video above to export directly.
+      </div>
+    </div>
+
+    <script src="src/rng.js"></script>
+    <script src="src/params.js"></script>
+    <script src="src/chips.js"></script>
+    <script src="src/network.js"></script>
+    <script src="src/anim.js"></script>
+    <script src="src/render.js"></script>
+    <script src="src/look.js"></script>
+    <script src="src/export-svg.js"></script>
+    <script src="src/export-ae.js"></script>
+    <script src="src/ui.js"></script>
+  </body>
+</html>
