@@ -191,6 +191,7 @@
         <div class="btnRow">
           <button id="expMp4" class="primary">Render MP4</button>
           <button id="expPng">PNG</button>
+          <button id="expSeq">PNG sequence</button>
           <button id="expSvg">SVG</button>
           <button id="expJsx">After Effects script</button>
           <button id="expJson">Settings JSON</button>
@@ -235,6 +236,7 @@
 <script src="src/export-ae.js"></script>
 <script src="vendor/mp4-muxer.js"></script>
 <script src="src/export-video.js"></script>
+<script src="src/export-frames.js"></script>
 <script>
 (function () {
   'use strict';
@@ -635,10 +637,11 @@
   var mp4Btn = document.getElementById('expMp4');
   var clipWrap = document.getElementById('clipWrap');
   var clip = document.getElementById('clip');
-  var encoding = false, stopAsked = false, clipUrl = null;
+  var encoding = false, stopAsked = false, clipUrl = null, busyWith = null;
 
   mp4Btn.onclick = function () {
     if (encoding) {
+      if (busyWith !== 'mp4') { say('The PNG sequence is still rendering.'); return; }
       stopAsked = true;
       say('Stopping the encode\u2026');
       return;
@@ -659,6 +662,7 @@
 
     encoding = true;
     stopAsked = false;
+    busyWith = 'mp4';
     mp4Btn.textContent = 'Stop';
     mp4Btn.classList.remove('primary');
     say('Encoding ' + frames + ' frames at ' + size.width + '\u00d7' + size.height + '\u2026');
@@ -699,8 +703,66 @@
       } else say('The encode failed: ' + (err && err.message ? err.message : err));
     }).then(function () {
       encoding = false;
+      busyWith = null;
       mp4Btn.textContent = 'Render MP4';
       mp4Btn.classList.add('primary');
+    });
+  };
+
+  /* ---- PNG sequence. Same frame loop as the video, but each frame goes into
+     a stored zip instead of an encoder. For AE, Nuke or Fusion, and the only
+     export that keeps the alpha channel when Transparent background is on. ---- */
+  var seqBtn = document.getElementById('expSeq');
+
+  seqBtn.onclick = function () {
+    if (encoding) {
+      if (busyWith !== 'seq') { say('The MP4 encode is still running.'); return; }
+      stopAsked = true;
+      say('Stopping the sequence\u2026');
+      return;
+    }
+    if (!canSave) {
+      say('This viewer blocks downloads, and a zip is not something the page can show you. Open this page in a normal browser tab for the sequence.');
+      return;
+    }
+
+    var snapP = {}, k;
+    for (k in P) snapP[k] = P[k];
+    var snapNet = net;
+    var size = CN.outputSize(snapP);
+    var frames = Math.max(1, Math.round(snapNet.duration * Math.round(snapP.fps)));
+
+    encoding = true;
+    stopAsked = false;
+    busyWith = 'seq';
+    seqBtn.textContent = 'Stop';
+    say('Rendering ' + frames + ' PNGs at ' + size.width + '\u00d7' + size.height + '\u2026');
+
+    CN.encodePngSequence({
+      net: snapNet,
+      params: snapP,
+      cancelled: function () { return stopAsked; },
+      onProgress: function (done, total, stage) {
+        if (stage === 'zipping') say('Building the zip\u2026');
+        else if (done % 5 === 0 || done === total) {
+          say('Rendered ' + done + ' of ' + total + ' PNGs (' + Math.round(done / total * 100) + '%)\u2026');
+        }
+      }
+    }).then(function (r) {
+      var name = 'chip-network-' + snapP.seed + '-frames.zip';
+      saveBlob(r.blob, name);
+      say('Downloading ' + name + ' \u2014 ' + r.frames + ' PNGs, '
+        + (r.bytes / 1048576).toFixed(1) + ' MB in ' + r.seconds.toFixed(1) + 's. '
+        + (snapP.transparent ? 'Alpha kept. ' : '')
+        + 'If nothing arrives, this browser blocked it.');
+    }, function (err) {
+      if (err && err.cancelled) {
+        say('Sequence stopped. Nothing was saved.');
+      } else say('The sequence failed: ' + (err && err.message ? err.message : err));
+    }).then(function () {
+      encoding = false;
+      busyWith = null;
+      seqBtn.textContent = 'PNG sequence';
     });
   };
 
@@ -710,7 +772,7 @@
       : { expPng: 'Make a PNG', expSvg: 'Copy SVG', expJsx: 'Copy AE script', expJson: 'Copy settings' };
     Object.keys(L).forEach(function (id) { document.getElementById(id).textContent = L[id]; });
     document.getElementById('exportNote').textContent = canSave
-      ? 'MP4 is encoded frame by frame in this page — H.264, the same thing Premiere wants. SVG opens as layered artwork in Illustrator or After Effects, and the .jsx builds an AE comp with Trim Paths already keyframed. The link rebuilds this exact network for whoever you send it to.'
+      ? 'MP4 and the PNG sequence are both rendered frame by frame in this page — H.264 for Premiere, zipped PNGs for AE, Nuke or Fusion. SVG opens as layered artwork, and the .jsx builds an AE comp with Trim Paths already keyframed. The link rebuilds this exact network for whoever you send it to.'
       : 'Downloads are blocked inside this viewer, so those buttons copy the file to your clipboard instead, and the PNG arrives as an image to save by right-click or long-press. MP4 still encodes — the clip appears below to save by hand.';
   })();
 

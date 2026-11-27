@@ -9,13 +9,13 @@ PNG sequence, SVG, or an After Effects comp.
 ## Two ways to run it
 
 **In a browser, nothing installed** — <https://standrew0x.github.io/chip-network-generator/>.
-Every control, H.264 MP4 encoded in the page itself, PNG, SVG and the After Effects script,
-and a **Copy link to this network** button that puts the whole board in the URL, so a link
-reproduces exactly what the sender was looking at. That page is one self-contained file:
-save it and it still works offline.
+Every control, and every export but one: H.264 MP4 and a zipped PNG sequence both rendered in
+the page itself, plus PNG, SVG and the After Effects script. A **Copy link to this network**
+button puts the whole board in the URL, so a link reproduces exactly what the sender was
+looking at. The page is one self-contained file: save it and it still works offline.
 
-**Locally, for the alpha and sequence outputs** — needs Node 22+ and FFmpeg. The renderer and
-its Chrome are cached on first use.
+**Locally, for transparent ProRes** — needs Node 22+ and FFmpeg. The renderer and its Chrome
+are cached on first use.
 
 ```powershell
 npm run dev
@@ -115,7 +115,7 @@ The page adapts to where it finds itself: served normally it hands over real `.m
 `.jsx`, `.json` and `.png` files, and inside a sandboxed viewer that blocks downloads it copies
 the text ones to the clipboard and shows the MP4 and PNG in the page to save by hand.
 
-### Video without a server
+### Video and frames without a server
 
 **Render MP4** encodes in the page with WebCodecs, and `vendor/mp4-muxer.js` wraps the result
 in an MP4 container — H.264 High, the same codec the local renderer writes and the one Premiere
@@ -127,11 +127,22 @@ encodes. That works for the same reason the headless renderer can capture frames
 Encoding runs off a snapshot, so you can keep editing while it works. Expect roughly 0.7s per
 1080p frame; the slow part is the supersampled dither pass, not the encoder.
 
-Two things it deliberately does not do, both of which still need `npm run render`:
+**PNG sequence** runs the same frame loop and puts each frame into a zip instead of an
+encoder. The zip is *stored*, not deflated — PNG is already compressed, so deflating it again
+costs time and saves nothing, and store-only keeps the whole zip writer down to a few headers
+and a CRC with no dependency. Frames are held as Blobs and only assembled at the end, so the
+browser can keep them backed by disk rather than in memory. Expect it to be slower than the
+MP4: PNG-encoding a frame full of dither noise costs more than encoding it to H.264.
 
-- **Transparent ProRes 4444.** H.264 has no alpha channel at all. If **Transparent background**
-  is on, the MP4 uses the background colour instead and the page says so.
-- **PNG sequences.** Technically possible in-page, not wired up.
+Unlike the MP4, the sequence keeps alpha, so **Transparent background** works with it.
+
+One thing still needs `npm run render`: **transparent ProRes 4444**. H.264 has no alpha
+channel at all, so with **Transparent background** on the MP4 falls back to the background
+colour and the page says so. For transparent *video* rather than transparent frames, the
+local renderer is still the answer.
+
+A stored zip addresses its entries with 32-bit offsets, so the archive has to stay under 4 GB.
+The export stops with a message rather than writing a corrupt file if a sequence gets there.
 
 The encode yields between frames through a `MessageChannel` rather than
 `requestAnimationFrame`. rAF stops firing whenever the page is not being composited — a
@@ -139,6 +150,11 @@ background tab, a minimised window, an embedded pane — which stalls a long enc
 This is not theoretical; it is how the first version of this failed.
 
 Edit `web/index.html`, never `docs/index.html` — the latter is generated and overwritten.
+
+`docs/preview.png` is the social card image, committed rather than generated — the build
+only emits the `og:image` tag when that file exists, so the metadata never promises a
+picture that is not there. It is a 1200×630 export of the `Single hub` starter at the end
+of growth, made with the page's own renderer.
 
 ## How it fits together
 
@@ -157,6 +173,7 @@ Edit `web/index.html`, never `docs/index.html` — the latter is generated and o
 | `web/index.html` | The server-free front end, source of the published page |
 | `tools/build-web.mjs` | Inlines and wraps that into `docs/index.html` |
 | `src/export-video.js` | WebCodecs encode and MP4 muxing, for the in-page render |
+| `src/export-frames.js` | Stored-zip writer and the in-page PNG sequence |
 
 ## Two things that look like bugs and are not
 

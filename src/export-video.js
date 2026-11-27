@@ -87,6 +87,9 @@ window.CN = window.CN || {};
     });
   }
 
+  /* shared with the PNG sequence export, which has the same problem */
+  CN.yieldTick = nextTick;
+
   /* Keep the encoder fed but not swamped: a deep queue at 4K will exhaust
      memory long before it finishes. */
   function drain(encoder, limit) {

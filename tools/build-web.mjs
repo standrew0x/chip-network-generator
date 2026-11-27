@@ -30,7 +30,7 @@ body = body
   .replace(/<meta name="claude:[^>]*>\n?/g, '');
 
 /* inline the engine and its one vendored library, in load order */
-const EXPECTED = 11;
+const EXPECTED = 12;
 let inlined = 0;
 body = body.replace(/<script src="((?:src|vendor)\/[\w.-]+\.js)"><\/script>/g, (_, rel) => {
   const code = readFileSync(join(root, rel), 'utf8').replace(/\r\n/g, '\n');
